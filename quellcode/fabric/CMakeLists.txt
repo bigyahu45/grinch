@@ -109,3 +109,7 @@ add_custom_command(
   COMMENT "Packaging Grinch for Minecraft Fabric 1.21.11 (Linux x86_64)"
   VERBATIM)
 add_custom_target(grinch_fabric ALL DEPENDS "${GRINCH_FABRIC_PACKAGE}")
+if (BUILD_TESTING)
+  add_test(NAME mixin_annotations COMMAND "${CMAKE_COMMAND}" "-DJAVAP=${ACTIVITY_JAVA_BIN}/javap"
+    "-DCLASSES=${GRINCH_FABRIC_CLASSES}" -P "${CMAKE_SOURCE_DIR}/tests/check_mixins.cmake")
+endif()

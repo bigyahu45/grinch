@@ -1,4 +1,4 @@
-506ab70205e60778705e48957d24c5e697cde54cb976f783cb7affc1da53347a  grinch-0.5-debug.jar
-e605b24a0afe27ceeb54922f9f8cf5e892a53b4122014f47e0a1b39318b3d768  grinch-0.5-release.jar
 8c47d0668c9b194959c1484f40f5c97e3bd27ee16632f955f4a7c3b9d9868164  grinch-0.6-debug.jar
 dfe170f189d6bdf444d20745e1c73cedaad7a20e1e79f1caa7da54adff15ec85  grinch-0.6-release.jar
+162e5a331ea8acc00c40fba910d57921c0cdc9dbdd3d32bc171b1b3e154f5fca  grinch-0.7-debug.jar
+48046be4c5f7aa83c76ba84eeda17dc41f242266bbff9499e4c9b2b3d2ed2dad  grinch-0.7-release.jar

@@ -24,7 +24,7 @@ public final class GrinchClient implements ClientModInitializer {
         "SetCursorPosCallback", "GetProcAddress", "GetClipboardString", "SetClipboardString"
     };
     private static final int GLFW_REQUIRED = 10;
-    private static final String VERSION = "0.6";
+    private static final String VERSION = "0.7";
     private static boolean active;
     private static long frames;
     private static long hudCalls;
