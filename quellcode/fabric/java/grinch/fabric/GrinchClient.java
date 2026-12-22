@@ -24,9 +24,11 @@ public final class GrinchClient implements ClientModInitializer {
         "SetCursorPosCallback", "GetProcAddress", "GetClipboardString", "SetClipboardString"
     };
     private static final int GLFW_REQUIRED = 10;
-    private static final String VERSION = "0.3";
+    private static final String VERSION = "0.4";
     private static boolean active;
     private static long frames;
+    private static long hudCalls;
+    private static boolean mixinFired;
     private static int lastStatus = 99;
 
     private static void say(String message) {
@@ -52,6 +54,7 @@ public final class GrinchClient implements ClientModInitializer {
             ClassLoader gameLoader = GrinchClient.class.getClassLoader();
             nativeStart(gameLoader, resolveGlfwFunctions(gameLoader));
             active = true;
+            installHudFallback(gameLoader);
             say("native library loaded from " + nativeLibrary + "; waiting for first frame");
             LOG.log(System.Logger.Level.INFO, "Grinch native library loaded. Waiting for the first Minecraft frame.");
         } catch (IOException | ReflectiveOperationException | LinkageError | RuntimeException e) {
@@ -64,6 +67,7 @@ public final class GrinchClient implements ClientModInitializer {
     public static void beforePresent() {
         if (!active) return;
         try {
+            mixinFired = true;
             if (frames++ == 0) say("first render frame reached the native presenter");
             int status = nativeFrame();
             if (status != lastStatus) { lastStatus = status; say("presenter status = " + status + " (1 ready, 0 waiting, -1 failed) after " + frames + " frames"); }
@@ -77,6 +81,42 @@ public final class GrinchClient implements ClientModInitializer {
         } catch (LinkageError | RuntimeException e) {
             LOG.log(System.Logger.Level.ERROR, "Grinch stopped after a rendering error.", e);
             say("RENDER ERROR: " + e);
+            e.printStackTrace();
+            stop();
+        }
+    }
+
+    private static void installHudFallback(ClassLoader loader) {
+        try {
+            Class<?> callback = Class.forName("net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback", true, loader);
+            Object event = callback.getField("EVENT").get(null);
+            Object proxy = java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] {callback}, (self, method, args) -> {
+                if (method.getName().equals("onHudRender")) {
+                    hudCalls++;
+                    if (!mixinFired && hudCalls == 200) say("render mixin never fired after 200 HUD frames: switching to HUD fallback");
+                    if (!mixinFired && hudCalls > 200) renderFallback();
+                    return null;
+                }
+                if (method.getName().equals("hashCode")) return System.identityHashCode(self);
+                if (method.getName().equals("equals")) return self == args[0];
+                if (method.getName().equals("toString")) return "GrinchHudFallback";
+                return null;
+            });
+            event.getClass().getMethod("register", Object.class).invoke(event, proxy);
+            say("HUD fallback hook registered");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            say("HUD fallback unavailable: " + e);
+        }
+    }
+
+    private static void renderFallback() {
+        if (!active) return;
+        try {
+            int status = nativeFrame();
+            if (status != lastStatus) { lastStatus = status; say("presenter status (fallback) = " + status); }
+            if (status < 0) stop();
+        } catch (LinkageError | RuntimeException e) {
+            say("RENDER ERROR (fallback): " + e);
             e.printStackTrace();
             stop();
         }
