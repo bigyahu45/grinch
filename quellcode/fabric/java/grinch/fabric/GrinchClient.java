@@ -24,7 +24,7 @@ public final class GrinchClient implements ClientModInitializer {
         "SetCursorPosCallback", "GetProcAddress", "GetClipboardString", "SetClipboardString"
     };
     private static final int GLFW_REQUIRED = 10;
-    private static final String VERSION = "0.4";
+    private static final String VERSION = "0.5";
     private static boolean active;
     private static long frames;
     private static long hudCalls;
@@ -93,8 +93,8 @@ public final class GrinchClient implements ClientModInitializer {
             Object proxy = java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[] {callback}, (self, method, args) -> {
                 if (method.getName().equals("onHudRender")) {
                     hudCalls++;
-                    if (!mixinFired && hudCalls == 200) say("render mixin never fired after 200 HUD frames: switching to HUD fallback");
-                    if (!mixinFired && hudCalls > 200) renderFallback();
+                    if (!mixinFired && hudCalls == 60) say("render mixin never fired after 60 HUD frames: switching to HUD fallback");
+                    if (!mixinFired && hudCalls > 60) renderFallback();
                     return null;
                 }
                 if (method.getName().equals("hashCode")) return System.identityHashCode(self);
@@ -102,7 +102,8 @@ public final class GrinchClient implements ClientModInitializer {
                 if (method.getName().equals("toString")) return "GrinchHudFallback";
                 return null;
             });
-            event.getClass().getMethod("register", Object.class).invoke(event, proxy);
+            Class<?> eventClass = Class.forName("net.fabricmc.fabric.api.event.Event", true, loader);
+            eventClass.getMethod("register", Object.class).invoke(event, proxy);
             say("HUD fallback hook registered");
         } catch (ReflectiveOperationException | RuntimeException e) {
             say("HUD fallback unavailable: " + e);
