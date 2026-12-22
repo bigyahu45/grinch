@@ -97,13 +97,11 @@ static void ensureInit() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   menu::applyTheme();
-  const bool inputReady = installInput(window);
-  dlogf("internal: input chain installed: %d", (int)inputReady);
+  const bool inputReady = initInputPlatform(window);
   grinch_gl_loader = reinterpret_cast<GL3WGetProcAddressProc>(glfw::api.getProcAddress);
   const bool rendererReady = inputReady && ImGui_ImplOpenGL3_Init();
   if (!rendererReady) {
     dlogf("internal: presenter initialization failed (input=%d renderer=%d)", (int)inputReady, (int)rendererReady);
-    if (inputReady) uninstallInput(window);
     ImGui::DestroyContext();
     g_window = nullptr;
     g_haveRenderThread = false;
@@ -164,7 +162,10 @@ PresentStatus presentFrame() {
   ensureInit();
   if (!g_ready) return g_failed ? PresentStatus::Failed : PresentStatus::Waiting;
 
-  refreshInput(g_window); // keep our callbacks first in the chain if the game re-registered its own
+  // Title screen, server list, loading: Grinch stays out of the input path completely.
+  // In a world: hook in, and stay in front if somebody re-registered a callback.
+  if (client().inGame()) installInput(g_window);
+  else uninstallInput(g_window);
   UnpackStateGuard unpack;
   runGameThreadQueue();
   ImGui_ImplOpenGL3_NewFrame();

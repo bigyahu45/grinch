@@ -9,7 +9,8 @@ extern bool g_ready;      // full init (jvm + mc + imgui + input hooks) done
 extern void* g_window;    // the game's GLFWwindow*
 
 // internal/glfw_input.cpp -- ImGui platform backend + GLFW callback chain
-bool installInput(void* window);      // creates the callback chain, binds ImGui IO
+bool initInputPlatform(void* window); // ImGui IO + clipboard, no callbacks yet
+bool installInput(void* window);      // hook the GLFW callbacks (only while in a world)
 void uninstallInput(void* window);
 void refreshInput(void* window);      // re-chains if the game replaced one of our callbacks
 void inputNewFrame();                 // call before ImGui::NewFrame()

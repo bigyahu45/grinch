@@ -9,6 +9,8 @@
 #include "core/keys.h"
 #include "core/util.h"
 #include "imgui.h"
+#include <algorithm>
+#include <vector>
 
 namespace grinch::internal {
 
@@ -16,11 +18,34 @@ namespace {
 
 using namespace grinch::glfw;
 
-glfw::KeyFun g_prevKey = nullptr;
-glfw::CharFun g_prevChar = nullptr;
-glfw::MouseButtonFun g_prevMouse = nullptr;
-glfw::ScrollFun g_prevScroll = nullptr;
-glfw::CursorPosFun g_prevCursor = nullptr;
+// Everything that was installed below us, oldest first. Another mod may wrap *our* callback and
+// call it as its "previous" one. Once we are in front of that mod again, simply calling it would
+// come straight back to us, forever. Nested calls therefore go one entry further down.
+template <typename Fun>
+struct Slot {
+  std::vector<Fun> below;
+  int depth = 0;
+  bool topRestored = false; // uninstalled: GLFW calls below.back() itself
+
+  bool nested() const { return depth > 0; }
+
+  template <typename... Args>
+  void forward(Args... args) {
+    const int index = (int)below.size() - 1 - depth - (topRestored && below.size() > 1 ? 1 : 0);
+    if (index < 0) return;
+    Fun next = below[(size_t)index];
+    ++depth;
+    next(args...);
+    --depth;
+  }
+};
+
+Slot<glfw::KeyFun> g_key;
+Slot<glfw::CharFun> g_char;
+Slot<glfw::MouseButtonFun> g_mouse;
+Slot<glfw::ScrollFun> g_scroll;
+Slot<glfw::CursorPosFun> g_cursor;
+bool g_installed = false;
 double g_lastFrameSec = 0.0;
 
 ImGuiKey toImGuiKey(int k) {
@@ -98,7 +123,7 @@ void onKey(Window* w, int key, int scancode, int action, int mods) {
   static int seen = 0;
   if (seen < 3) { ++seen; dlogf("input: key callback #%d key=%d action=%d accepts=%d", seen, key, action, (int)acceptsInput()); }
   if (key == client().menuKey && action == PRESS) dlogf("input: menu key pressed (accepts=%d open=%d)", (int)acceptsInput(), (int)client().menuOpen.load());
-  if (acceptsInput()) {
+  if (g_installed && !g_key.nested() && acceptsInput()) {
     const bool down = action == PRESS || action == REPEAT;
     // track key state for modules + menu/hotkeys (fresh presses only reach Client)
     if (key > 0) client().handleKey(key, down, !client().menuOpen.load());
@@ -111,19 +136,19 @@ void onKey(Window* w, int key, int scancode, int action, int mods) {
       return; // swallowed
     }
   }
-  if (g_prevKey) g_prevKey(w, key, scancode, action, mods);
+  g_key.forward(w, key, scancode, action, mods);
 }
 
 void onChar(Window* w, unsigned int codepoint) {
-  if (acceptsInput() && client().menuOpen.load()) {
+  if (g_installed && !g_char.nested() && acceptsInput() && client().menuOpen.load()) {
     ImGui::GetIO().AddInputCharacter(codepoint);
     return;
   }
-  if (g_prevChar) g_prevChar(w, codepoint);
+  g_char.forward(w, codepoint);
 }
 
 void onMouseButton(Window* w, int button, int action, int mods) {
-  if (acceptsInput()) {
+  if (g_installed && !g_mouse.nested() && acceptsInput()) {
     const bool down = action == PRESS;
     if (button >= 0 && button < 3) {
       if (down) {
@@ -140,49 +165,47 @@ void onMouseButton(Window* w, int button, int action, int mods) {
       return; // swallowed
     }
   }
-  if (g_prevMouse) g_prevMouse(w, button, action, mods);
+  g_mouse.forward(w, button, action, mods);
 }
 
 void onScroll(Window* w, double dx, double dy) {
-  if (acceptsInput() && client().menuOpen.load()) {
+  if (g_installed && !g_scroll.nested() && acceptsInput() && client().menuOpen.load()) {
     ImGui::GetIO().AddMouseWheelEvent((float)dx, (float)dy);
     return;
   }
-  if (g_prevScroll) g_prevScroll(w, dx, dy);
+  g_scroll.forward(w, dx, dy);
 }
 
 void onCursorPos(Window* w, double x, double y) {
-  if (acceptsInput() && client().menuOpen.load()) {
+  if (g_installed && !g_cursor.nested() && acceptsInput() && client().menuOpen.load()) {
     ImGui::GetIO().AddMousePosEvent((float)x, (float)y);
     return;
   }
-  if (g_prevCursor) g_prevCursor(w, x, y);
+  g_cursor.forward(w, x, y);
 }
 
-// Install `ours` and remember whatever was there before, unless that already is ours.
+// Install `ours` in front and remember what was there before, unless that already is ours.
 template <typename Fun, typename Setter>
-void chain(Setter set, Window* w, Fun ours, Fun& prev) {
+void chain(Setter set, Window* w, Fun ours, Slot<Fun>& slot) {
   Fun old = set(w, ours);
-  if (old != ours) prev = old;
+  slot.topRestored = false;
+  if (!old || old == ours) return;
+  auto& below = slot.below;
+  below.erase(std::remove(below.begin(), below.end(), old), below.end());
+  below.push_back(old);
 }
 
 template <typename Fun, typename Setter>
-void unchain(Setter set, Window* w, Fun ours, Fun& prev) {
-  Fun current = set(w, prev);          // put the game's callback back ...
-  if (current != ours) set(w, current); // ... unless somebody else replaced ours meanwhile
-  prev = nullptr;
+void unchain(Setter set, Window* w, Fun ours, Slot<Fun>& slot) {
+  Fun current = set(w, slot.below.empty() ? nullptr : slot.below.back());
+  if (current == ours) slot.topRestored = true;
+  else set(w, current); // somebody else is in front of us: leave them there
 }
 
 } // namespace
 
-bool installInput(void* window) {
+bool initInputPlatform(void* window) {
   if (!window || !api.setKeyCallback) return false;
-  chain(api.setKeyCallback, window, onKey, g_prevKey);
-  chain(api.setCharCallback, window, onChar, g_prevChar);
-  chain(api.setMouseButtonCallback, window, onMouseButton, g_prevMouse);
-  chain(api.setScrollCallback, window, onScroll, g_prevScroll);
-  chain(api.setCursorPosCallback, window, onCursorPos, g_prevCursor);
-
   ImGuiIO& io = ImGui::GetIO();
   io.BackendPlatformName = "grinch_glfw_lwjgl";
   io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
@@ -200,22 +223,38 @@ bool installInput(void* window) {
   return true;
 }
 
+bool installInput(void* window) {
+  if (!window || !api.setKeyCallback) return false;
+  if (!g_installed) dlogf("input: world joined, input hooked");
+  g_installed = true;
+  refreshInput(window);
+  return true;
+}
+
 void uninstallInput(void* window) {
-  if (!window || !api.setKeyCallback) return;
-  unchain(api.setKeyCallback, window, onKey, g_prevKey);
-  unchain(api.setCharCallback, window, onChar, g_prevChar);
-  unchain(api.setMouseButtonCallback, window, onMouseButton, g_prevMouse);
-  unchain(api.setScrollCallback, window, onScroll, g_prevScroll);
-  unchain(api.setCursorPosCallback, window, onCursorPos, g_prevCursor);
+  if (!g_installed || !window || !api.setKeyCallback) return;
+  g_installed = false;
+  dlogf("input: world left, input released");
+  client().setMenuOpen(false);
+  // no release events will arrive any more: nothing may stay "held"
+  for (int k = 1; k < 512; k++)
+    if (client().keyDown(k)) client().handleKey(k, false, false);
+  for (int b = 0; b < 3; b++)
+    if (client().mouseDown(b)) client().handleMouseButton(b, false);
+  unchain(api.setKeyCallback, window, onKey, g_key);
+  unchain(api.setCharCallback, window, onChar, g_char);
+  unchain(api.setMouseButtonCallback, window, onMouseButton, g_mouse);
+  unchain(api.setScrollCallback, window, onScroll, g_scroll);
+  unchain(api.setCursorPosCallback, window, onCursorPos, g_cursor);
 }
 
 void refreshInput(void* window) {
   if (!window) return;
-  chain(api.setKeyCallback, window, onKey, g_prevKey);
-  chain(api.setCharCallback, window, onChar, g_prevChar);
-  chain(api.setMouseButtonCallback, window, onMouseButton, g_prevMouse);
-  chain(api.setScrollCallback, window, onScroll, g_prevScroll);
-  chain(api.setCursorPosCallback, window, onCursorPos, g_prevCursor);
+  chain(api.setKeyCallback, window, onKey, g_key);
+  chain(api.setCharCallback, window, onChar, g_char);
+  chain(api.setMouseButtonCallback, window, onMouseButton, g_mouse);
+  chain(api.setScrollCallback, window, onScroll, g_scroll);
+  chain(api.setCursorPosCallback, window, onCursorPos, g_cursor);
 }
 
 void inputNewFrame() {

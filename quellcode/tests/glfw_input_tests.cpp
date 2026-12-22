@@ -28,6 +28,13 @@ static void gameMouseCb(gl::Window*, int, int, int) { ++gameMouse; }
 static void gameScrollCb(gl::Window*, double, double) { ++gameScroll; }
 static void gameCursorCb(gl::Window*, double, double) { ++gameCursor; }
 
+// Another mod that wraps whatever callback is current, i.e. ours (imgui-java style).
+static gl::MouseButtonFun modPrev; static int modMouse = 0;
+static void modMouseCb(gl::Window* w, int b, int a, int m) {
+  if (++modMouse > 100) { std::puts("FAIL: callback loop, the game never gets the click"); std::exit(1); }
+  if (modPrev) modPrev(w, b, a, m);
+}
+
 template <typename F> static F swap(F& slot, F next) { F old = slot; slot = next; return old; }
 
 int main() {
@@ -44,6 +51,8 @@ int main() {
   ImGui::CreateContext();
   ImGui::GetIO().Fonts->AddFontDefault();
   internal::g_window = W();
+  CHECK(internal::initInputPlatform(W()));
+  CHECK(gKey == gameKey); // nothing hooked before a world is joined
   CHECK(internal::installInput(W()));
   CHECK(gKey != gameKey && gKey != nullptr);   // ours is installed
 
@@ -81,9 +90,34 @@ int main() {
   gKey(W(), keys::K_S, 0, gl::PRESS, 0);
   CHECK(game2Keys == 1);
 
+  // another mod wraps our mouse callback, then we re-chain in front: no loop, one click each
+  gameMouse = 0;
+  modPrev = swap(gMouse, (gl::MouseButtonFun)modMouseCb);
+  for (int i = 0; i < 3; i++) internal::refreshInput(W());
+  gMouse(W(), 0, gl::PRESS, 0);
+  CHECK(modMouse == 1 && gameMouse == 1);
+
   // uninstall puts the game's callbacks back
   internal::uninstallInput(W());
-  CHECK(gKey == game2Key && gChar == gameCharCb && gMouse == gameMouseCb);
+  CHECK(gKey == game2Key && gChar == gameCharCb && gMouse == modMouseCb);
+
+  // outside a world the game (and the other mod) get everything, the menu key does nothing
+  gMouse(W(), 0, gl::PRESS, 0);
+  CHECK(modMouse == 2 && gameMouse == 2);
+  gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+  CHECK(!client().menuOpen.load() && game2Keys == 2);
+  CHECK(!client().keyDown(keys::K_W) && !client().mouseDown(0));
+
+  // joining a world again
+  CHECK(internal::installInput(W()));
+  gMouse(W(), 0, gl::PRESS, 0);
+  CHECK(modMouse == 3 && gameMouse == 3);
+  gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+  CHECK(client().menuOpen.load() && game2Keys == 2);
+  client().setMenuOpen(false);
+  internal::uninstallInput(W());
+  gMouse(W(), 0, gl::PRESS, 0);
+  CHECK(modMouse == 4 && gameMouse == 4);
 
   ImGui::DestroyContext();
   if (failures) return 1;
