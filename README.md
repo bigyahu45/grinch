@@ -3,13 +3,13 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.8-release.jar` – normal benutzen
-  - `grinch-0.8-debug.jar` – mit Debug-Symbolen
-  - `grinch-0.7-*.jar` – ältere Version
+  - `grinch-0.9-release.jar` – normal benutzen
+  - `grinch-0.9-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.8-*.jar` – ältere Version
 
-**Neueste Version: 0.8**
+**Neueste Version: 0.9**
 
-Diagnose: Die Mod schreibt `[Grinch 0.8] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.9] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -23,3 +23,16 @@ Status: gebaut und per Unit-/Fake-GLFW-/JVM-Ladetest geprüft, nicht im echten M
 0.7: Ursache behoben: `@Inject` war durch einen falschen Compile-Stub nicht zur Laufzeit sichtbar, deshalb ignorierte Mixin alle vier Hooks (0.1 bis 0.6). Neuer Test `mixin_annotations` prüft das.
 
 0.8: Menü öffnet nur noch in einer Welt; außerhalb hängt sich Grinch nicht mehr in Maus und Tastatur ein. Endlosschleife mit anderen Mods behoben, durch die Klicks nicht beim Spiel ankamen.
+
+0.9: Auto-Update.
+
+## Auto-Update
+- Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.
+- Abschalten: `autoUpdate=false` in `config/grinch/updater.properties` der Instanz.
+- Privates Repo: Lese-Token (Fine-grained, nur dieses Repo, nur `Contents: Read-only`) in `~/.config/grinch/github-token` ablegen. Den Token nie ins Repo legen. Ist das Repo öffentlich, ist kein Token nötig.
+- Wer in dieses Repo pushen darf, kann Code auf allen Rechnern ausführen, die Auto-Update nutzen.
+
+## Neue Version veröffentlichen
+1. `GRINCH_VERSION` in `quellcode/CMakeLists.txt` erhöhen.
+2. `quellcode/release.sh` ausführen.
+3. Committen und auf `main` pushen.

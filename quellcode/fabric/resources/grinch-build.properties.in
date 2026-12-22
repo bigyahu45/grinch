@@ -1,0 +1,3 @@
+version=@GRINCH_VERSION@
+variant=@GRINCH_VARIANT@
+minecraft=1.21.11

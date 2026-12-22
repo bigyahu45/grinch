@@ -81,7 +81,18 @@ set(GRINCH_FABRIC_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/classes")
 set(GRINCH_FABRIC_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 set(GRINCH_FABRIC_STAGING "${CMAKE_CURRENT_BINARY_DIR}/staging")
 set(GRINCH_FABRIC_NATIVE_RESOURCE "native/linux-x86_64/libgrinch-fabric-native.so")
+if (CMAKE_BUILD_TYPE STREQUAL "Release")
+  set(GRINCH_VARIANT release)
+else()
+  set(GRINCH_VARIANT debug)
+endif()
+set(GRINCH_FABRIC_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file("${GRINCH_FABRIC_RESOURCE_DIR}/fabric.mod.json.in" "${GRINCH_FABRIC_GENERATED}/fabric.mod.json" @ONLY)
+configure_file("${GRINCH_FABRIC_RESOURCE_DIR}/grinch-build.properties.in" "${GRINCH_FABRIC_GENERATED}/grinch-build.properties" @ONLY)
 set(GRINCH_FABRIC_JAVA
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/BuildInfo.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchPreLaunch.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/Updater.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchClient.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchCameraUpdateHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchEntityHook.java"
@@ -100,16 +111,30 @@ add_custom_command(
     "$<TARGET_FILE:grinch_fabric_native>"
   COMMAND "${ACTIVITY_JAVA_BIN}/jar" --create --file "${GRINCH_FABRIC_PACKAGE}"
     -C "${GRINCH_FABRIC_CLASSES}" grinch
-    -C "${GRINCH_FABRIC_RESOURCE_DIR}" fabric.mod.json
+    -C "${GRINCH_FABRIC_GENERATED}" fabric.mod.json
+    -C "${GRINCH_FABRIC_GENERATED}" grinch-build.properties
     -C "${GRINCH_FABRIC_RESOURCE_DIR}" grinch.fabric.mixins.json
     -C "${GRINCH_FABRIC_STAGING}" "${GRINCH_FABRIC_NATIVE_RESOURCE}"
   DEPENDS grinch_fabric_native ${GRINCH_FABRIC_JAVA}
-    "${GRINCH_FABRIC_RESOURCE_DIR}/fabric.mod.json"
+    "${GRINCH_FABRIC_GENERATED}/fabric.mod.json"
+    "${GRINCH_FABRIC_GENERATED}/grinch-build.properties"
     "${GRINCH_FABRIC_RESOURCE_DIR}/grinch.fabric.mixins.json"
   COMMENT "Packaging Grinch for Minecraft Fabric 1.21.11 (Linux x86_64)"
   VERBATIM)
 add_custom_target(grinch_fabric ALL DEPENDS "${GRINCH_FABRIC_PACKAGE}")
 if (BUILD_TESTING)
+  set(GRINCH_FABRIC_TEST_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/test-classes")
+  file(MAKE_DIRECTORY "${GRINCH_FABRIC_TEST_CLASSES}")
+  add_custom_command(TARGET grinch_fabric POST_BUILD
+    COMMAND "${GRINCH_ACTIVITY_JAVAC}" --release 21 -proc:none -encoding UTF-8
+      -classpath "${GRINCH_FABRIC_CLASSES}:${GRINCH_FABRIC_JAVA_CLASSPATH}"
+      -d "${GRINCH_FABRIC_TEST_CLASSES}" "${CMAKE_SOURCE_DIR}/tests/updater/UpdaterTest.java"
+    VERBATIM)
+endif()
+if (BUILD_TESTING)
   add_test(NAME mixin_annotations COMMAND "${CMAKE_COMMAND}" "-DJAVAP=${ACTIVITY_JAVA_BIN}/javap"
     "-DCLASSES=${GRINCH_FABRIC_CLASSES}" -P "${CMAKE_SOURCE_DIR}/tests/check_mixins.cmake")
+  add_test(NAME auto_update COMMAND "${CMAKE_COMMAND}" -E env "GRINCH_JAR=${GRINCH_FABRIC_PACKAGE}"
+    "${ACTIVITY_JAVA_BIN}/java" -cp "${GRINCH_FABRIC_PACKAGE}:${GRINCH_FABRIC_TEST_CLASSES}:${GRINCH_FABRIC_JAVA_CLASSPATH}"
+    grinch.fabric.UpdaterTest)
 endif()

@@ -24,7 +24,7 @@ public final class GrinchClient implements ClientModInitializer {
         "SetCursorPosCallback", "GetProcAddress", "GetClipboardString", "SetClipboardString"
     };
     private static final int GLFW_REQUIRED = 10;
-    private static final String VERSION = "0.8";
+    private static final String VERSION = BuildInfo.VERSION;
     private static boolean active;
     private static long frames;
     private static long hudCalls;
@@ -39,6 +39,26 @@ public final class GrinchClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        try {
+            startNative();
+        } finally {
+            Updater.gameStarted();
+            drainUpdaterLog();
+        }
+    }
+
+    private static void drainUpdaterLog() {
+        for (String line; (line = Updater.pollLog()) != null; ) say(line);
+    }
+
+    private static void afterFrame(int status) {
+        drainUpdaterLog();
+        if (status != 1) return;
+        String toast = Updater.pollToast();
+        if (toast != null) nativeNotify(toast);
+    }
+
+    private static void startNative() {
         say("onInitializeClient: os=" + System.getProperty("os.name") + " arch=" + System.getProperty("os.arch"));
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
@@ -70,6 +90,7 @@ public final class GrinchClient implements ClientModInitializer {
             mixinFired = true;
             if (frames++ == 0) say("first render frame reached the native presenter");
             int status = nativeFrame();
+            afterFrame(status);
             if (status != lastStatus) { lastStatus = status; say("presenter status = " + status + " (1 ready, 0 waiting, -1 failed) after " + frames + " frames"); }
             if (status == 1 && !ready) {
                 ready = true;
@@ -114,6 +135,7 @@ public final class GrinchClient implements ClientModInitializer {
         if (!active) return;
         try {
             int status = nativeFrame();
+            afterFrame(status);
             if (status != lastStatus) { lastStatus = status; say("presenter status (fallback) = " + status); }
             if (status < 0) stop();
         } catch (LinkageError | RuntimeException e) {
@@ -200,6 +222,7 @@ public final class GrinchClient implements ClientModInitializer {
 
     private static native void nativeStart(ClassLoader loader, long[] glfwFunctions);
     private static native int nativeFrame();
+    private static native void nativeNotify(String message);
     private static native void nativeCameraUpdated(Object camera);
     private static native boolean nativeTurnCamera(Object entity, double dx, double dy);
     private static native void nativeStop();

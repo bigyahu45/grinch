@@ -2,6 +2,7 @@
 #include "core/interop/mcapi.h"
 
 #include "internal/glfw_api.h"
+#include "core/client.h"
 #include <exception>
 #include <vector>
 
@@ -68,6 +69,15 @@ extern "C" JNIEXPORT jboolean JNICALL Java_grinch_fabric_GrinchClient_nativeTurn
   if (!grinch::internal::acceptsInput()) return JNI_FALSE;
   grinch::jvm::env = env;
   return grinch::internal::gameAdapter().turnFreecam(entity, dx, dy) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeNotify(
+    JNIEnv* env, jclass, jstring message) {
+  if (!message || !grinch::internal::acceptsInput()) return;
+  const char* text = env->GetStringUTFChars(message, nullptr);
+  if (!text) return;
+  grinch::client().notify(text, grinch::theme::GREEN, 20.f);
+  env->ReleaseStringUTFChars(message, text);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeStop(JNIEnv* env, jclass) {
