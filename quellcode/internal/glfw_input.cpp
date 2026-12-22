@@ -95,6 +95,9 @@ void feedMousePos(ImGuiIO& io, Window* w) {
 }
 
 void onKey(Window* w, int key, int scancode, int action, int mods) {
+  static int seen = 0;
+  if (seen < 3) { ++seen; dlogf("input: key callback #%d key=%d action=%d accepts=%d", seen, key, action, (int)acceptsInput()); }
+  if (key == client().menuKey && action == PRESS) dlogf("input: menu key pressed (accepts=%d open=%d)", (int)acceptsInput(), (int)client().menuOpen.load());
   if (acceptsInput()) {
     const bool down = action == PRESS || action == REPEAT;
     // track key state for modules + menu/hotkeys (fresh presses only reach Client)

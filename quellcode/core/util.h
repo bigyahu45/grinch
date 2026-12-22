@@ -90,19 +90,23 @@ inline fs::path dataDir() {
   return target;
 }
 
-// Debug log -- only active when GRINCH_DEBUG=1 (zero footprint otherwise).
+// Log: always written (first 400 lines per session, unlimited with GRINCH_DEBUG=1).
 // Writes to $XDG_DATA_HOME/Grinch/debug.log (default ~/.local/share/Grinch/debug.log).
 inline bool grinchDebugOn() {
   const char* v = std::getenv("GRINCH_DEBUG");
   return v && *v;
 }
 inline void dlogf(const char* fmt, ...) {
-  if (!grinchDebugOn()) return;
+  static std::atomic<int> lines{0};
+  static std::atomic<bool> fresh{true};
+  const int n = lines.fetch_add(1);
+  if (n >= 400 && !grinchDebugOn()) return;
   char buf[2048];
   va_list ap; va_start(ap, fmt);
   vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
-  if (FILE* f = std::fopen((dataDir() / "debug.log").c_str(), "a")) {
+  const bool truncate = fresh.exchange(false);
+  if (FILE* f = std::fopen((dataDir() / "debug.log").c_str(), truncate ? "w" : "a")) {
     timespec ts{};
     clock_gettime(CLOCK_REALTIME, &ts);
     tm lt{};

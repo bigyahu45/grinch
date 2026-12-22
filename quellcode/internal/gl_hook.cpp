@@ -16,6 +16,9 @@
 #include "imgui.h"
 #include "backends/imgui_impl_opengl3.h"
 
+using GL3WGetProcAddressProc = void (*(*)(const char*))();
+extern GL3WGetProcAddressProc grinch_gl_loader;
+
 namespace grinch::internal {
 
 bool g_ready = false;
@@ -78,10 +81,15 @@ static void ensureInit() {
   if (g_ready || g_failed) return;
   ++g_tries;
   if (!g_initStarted) g_initStarted = nowMs();
-  if (nowMs() - g_initStarted > 15000) { g_failed = true; dlogf("internal: init gave up"); return; }
-  if (!mc::init() || !mc::ready()) return; // game startup may still be in progress
+  if (g_tries == 1) dlogf("internal: first frame, starting init");
+  if (nowMs() - g_initStarted > 180000) { g_failed = true; dlogf("internal: init gave up after 180s (tries=%d)", g_tries); return; }
+  if (!mc::init() || !mc::ready()) {
+    if (g_tries == 1 || g_tries % 300 == 0) dlogf("internal: waiting for Minecraft adapter (try %d)", g_tries);
+    return;
+  }
   void* window = glfw::api.getCurrentContext ? glfw::api.getCurrentContext() : nullptr;
-  if (!window) return;
+  if (!window) { if (g_tries % 300 == 0) dlogf("internal: no current GLFW context yet"); return; }
+  dlogf("internal: adapter ready, window=%p, creating ImGui", window);
   g_renderThread = pthread_self();
   g_haveRenderThread = true;
   g_window = window;
@@ -90,9 +98,11 @@ static void ensureInit() {
   ImGui::CreateContext();
   menu::applyTheme();
   const bool inputReady = installInput(window);
+  dlogf("internal: input chain installed: %d", (int)inputReady);
+  grinch_gl_loader = reinterpret_cast<GL3WGetProcAddressProc>(glfw::api.getProcAddress);
   const bool rendererReady = inputReady && ImGui_ImplOpenGL3_Init();
   if (!rendererReady) {
-    dlogf("internal: presenter initialization failed");
+    dlogf("internal: presenter initialization failed (input=%d renderer=%d)", (int)inputReady, (int)rendererReady);
     if (inputReady) uninstallInput(window);
     ImGui::DestroyContext();
     g_window = nullptr;
