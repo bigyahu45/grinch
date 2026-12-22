@@ -24,11 +24,20 @@ public final class GrinchClient implements ClientModInitializer {
         "SetCursorPosCallback", "GetProcAddress", "GetClipboardString", "SetClipboardString"
     };
     private static final int GLFW_REQUIRED = 10;
+    private static final String VERSION = "0.3";
     private static boolean active;
+    private static long frames;
+    private static int lastStatus = 99;
+
+    private static void say(String message) {
+        System.out.println("[Grinch " + VERSION + "] " + message);
+    }
+
     private static boolean ready;
 
     @Override
     public void onInitializeClient() {
+        say("onInitializeClient: os=" + System.getProperty("os.name") + " arch=" + System.getProperty("os.arch"));
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
         if (!os.startsWith("linux") || !(arch.equals("amd64") || arch.equals("x86_64"))) {
@@ -43,16 +52,21 @@ public final class GrinchClient implements ClientModInitializer {
             ClassLoader gameLoader = GrinchClient.class.getClassLoader();
             nativeStart(gameLoader, resolveGlfwFunctions(gameLoader));
             active = true;
+            say("native library loaded from " + nativeLibrary + "; waiting for first frame");
             LOG.log(System.Logger.Level.INFO, "Grinch native library loaded. Waiting for the first Minecraft frame.");
         } catch (IOException | ReflectiveOperationException | LinkageError | RuntimeException e) {
             LOG.log(System.Logger.Level.ERROR, "Grinch could not start in this Minecraft profile.", e);
+            say("START FAILED: " + e);
+            e.printStackTrace();
         }
     }
 
     public static void beforePresent() {
         if (!active) return;
         try {
+            if (frames++ == 0) say("first render frame reached the native presenter");
             int status = nativeFrame();
+            if (status != lastStatus) { lastStatus = status; say("presenter status = " + status + " (1 ready, 0 waiting, -1 failed) after " + frames + " frames"); }
             if (status == 1 && !ready) {
                 ready = true;
                 LOG.log(System.Logger.Level.INFO, "Grinch is ready. Right Shift opens the menu by default.");
@@ -62,6 +76,8 @@ public final class GrinchClient implements ClientModInitializer {
             }
         } catch (LinkageError | RuntimeException e) {
             LOG.log(System.Logger.Level.ERROR, "Grinch stopped after a rendering error.", e);
+            say("RENDER ERROR: " + e);
+            e.printStackTrace();
             stop();
         }
     }

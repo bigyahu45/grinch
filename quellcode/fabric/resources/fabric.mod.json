@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "grinch_native",
-  "version": "1.0.1+mc1.21.11-linux",
+  "version": "0.3.0+mc1.21.11-linux",
   "name": "Grinch",
   "description": "An ImGui client with a cosmetic HUD and activity modules for local worlds (Linux x86_64 build).",
   "environment": "client",
