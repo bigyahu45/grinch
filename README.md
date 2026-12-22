@@ -1,15 +1,17 @@
 # grinch
 a minecraft client
 
+![Menü](bilder/menu.png)
+
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.9-release.jar` – normal benutzen
-  - `grinch-0.9-debug.jar` – mit Debug-Symbolen
-  - `grinch-0.8-*.jar` – ältere Version
+  - `grinch-0.10-release.jar` – normal benutzen
+  - `grinch-0.10-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.9-*.jar` – ältere Version
 
-**Neueste Version: 0.9**
+**Neueste Version: 0.10**
 
-Diagnose: Die Mod schreibt `[Grinch 0.9] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.10] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -25,6 +27,8 @@ Status: gebaut und per Unit-/Fake-GLFW-/JVM-Ladetest geprüft, nicht im echten M
 0.8: Menü öffnet nur noch in einer Welt; außerhalb hängt sich Grinch nicht mehr in Maus und Tastatur ein. Endlosschleife mit anderen Mods behoben, durch die Klicks nicht beim Spiel ankamen.
 
 0.9: Auto-Update.
+
+0.10: Neues Menü: ein Fenster mit Kategorien, Modulliste und Einstellungen, eigene Schrift (Schibsted Grotesk, OFL), gedämpfte Farben. Esc schließt das Menü.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

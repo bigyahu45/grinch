@@ -96,7 +96,10 @@ static void ensureInit() {
 
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
-  menu::applyTheme();
+  int ww = 0, wh = 0, fw = 0, fh = 0;
+  glfw::api.getWindowSize(window, &ww, &wh);
+  glfw::api.getFramebufferSize(window, &fw, &fh);
+  menu::applyTheme(ww > 0 && fw > ww ? (float)fw / (float)ww : 1.f);
   const bool inputReady = initInputPlatform(window);
   grinch_gl_loader = reinterpret_cast<GL3WGetProcAddressProc>(glfw::api.getProcAddress);
   const bool rendererReady = inputReady && ImGui_ImplOpenGL3_Init();

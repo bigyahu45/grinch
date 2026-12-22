@@ -154,16 +154,12 @@ void drawNotifications(const GameSnapshot& snap, DrawList& dl, float scale) {
     float slide = (1.f - in) * (1.f - in) * 40.f;     // ease-out from 40px right
     float size = 14.f * scale;
     Vec2 ts = dl.textSize(n.text, size);
-    float w = ts.x + 26.f, h = ts.y + 14.f;
+    float w = ts.x + 38.f, h = ts.y + 16.f;
     Vec2 tl((float)snap.windowW - 12.f - w + slide, ny - h);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(0x1A1A1Eu, (uint32_t)(0xE6 * alpha * in)), 7.f);
-    dl.rectFilled(Vec2(tl.x + 6.f, tl.y + 5.f), Vec2(tl.x + 9.f, tl.y + h - 5.f),
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(theme::INK, (uint32_t)(0xF2 * alpha * in)), 6.f);
+    dl.rectFilled(Vec2(tl.x + 11.f, tl.y + h * 0.5f - 3.f), Vec2(tl.x + 17.f, tl.y + h * 0.5f + 3.f),
                   withAlpha(n.color, (uint32_t)(0xFF * alpha * in)), 1.5f);
-    // remaining-life bar along the bottom edge
-    float lifeFrac = std::max(0.f, std::min(1.f, remain / n.life));
-    dl.rectFilled(Vec2(tl.x + 7.f, tl.y + h - 2.f), Vec2(tl.x + 7.f + (w - 14.f) * lifeFrac, tl.y + h - 1.f),
-                  withAlpha(n.color, (uint32_t)(0x70 * alpha * in)), 0.f);
-    dl.text(Vec2(tl.x + 16.f, tl.y + 7.f), n.text, withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha * in)), size);
+    dl.text(Vec2(tl.x + 25.f, tl.y + 8.f), n.text, withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha * in)), size);
     ny = tl.y - 6.f;
   }
 }

@@ -256,6 +256,7 @@ void Client::scheduleSave() {
 void Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
+  j["ui"] = 2;
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   nlohmann::json jm = nlohmann::json::object();
   for (auto& m : mm_.modules) {
@@ -304,6 +305,12 @@ bool Client::loadConfig(const std::string& name) {
         if (Setting* s = m->find(sid.c_str())) applySettingValue(*s, v);
     if (e.contains("on") && e["on"].is_boolean() && e["on"].get<bool>()) m->setEnabled(true);
   }
+  // profiles from before the redesign: move untouched defaults to the new look
+  if (!j.contains("ui"))
+    if (Module* o = mm_.byId("options")) {
+      if (Setting* hue = o->find("options-gui-hue"); hue && hue->f == 292.f) hue->f = theme::kDefaultHue;
+      if (Setting* bg = o->find("options-menu-background"); bg && bg->i == 0) bg->i = 1;
+    }
   return true;
 }
 

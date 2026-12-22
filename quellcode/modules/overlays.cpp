@@ -16,7 +16,7 @@ using namespace grinch;
     grinch::Behavior::registerBehavior(id, [] { return std::unique_ptr<grinch::Behavior>(new cls()); })
 
 namespace {
-constexpr uint32_t kCardBg = 0xE61C1C1Eu, kCardLine = 0x26FFFFFFu, kCardText = 0xFFEDEBEFu, kCardDim = 0xFFA6A3ACu;
+constexpr uint32_t kCardBg = theme::CARD, kCardText = theme::TEXT, kCardDim = theme::TEXT_DIM;
 
 float textH(DrawList& dl, float size) { return dl.textSize("Ag", size).y; }
 

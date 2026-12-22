@@ -24,7 +24,7 @@ void stopPresentation();
 
 // internal/menu.cpp
 namespace menu {
-void applyTheme();
+void applyTheme(float density); // framebuffer pixels per window pixel
 void render();          // between ImGui::NewFrame and ImGui::Render
 float backdropAlpha();  // blur/dim intensity for the current fade animation
 }
