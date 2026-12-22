@@ -1,0 +1,4 @@
+{
+  global: Java_grinch_fabric_GrinchClient_*;
+  local: *;
+};

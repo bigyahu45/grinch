@@ -1,0 +1,30 @@
+// GRINCH internal mode (Linux): shared state for the in-process native library.
+#pragma once
+#include <cstdint>
+
+namespace grinch { class InternalGame; }
+
+namespace grinch::internal {
+extern bool g_ready;      // full init (jvm + mc + imgui + input hooks) done
+extern void* g_window;    // the game's GLFWwindow*
+
+// internal/glfw_input.cpp -- ImGui platform backend + GLFW callback chain
+bool installInput(void* window);      // creates the callback chain, binds ImGui IO
+void uninstallInput(void* window);
+void refreshInput(void* window);      // re-chains if the game replaced one of our callbacks
+void inputNewFrame();                 // call before ImGui::NewFrame()
+
+// internal/gl_hook.cpp
+enum class PresentStatus : int { Failed = -1, Waiting = 0, Ready = 1 };
+PresentStatus presentFrame();
+InternalGame& gameAdapter();
+bool acceptsInput();
+void stopPresentation();
+
+// internal/menu.cpp
+namespace menu {
+void applyTheme();
+void render();          // between ImGui::NewFrame and ImGui::Render
+float backdropAlpha();  // blur/dim intensity for the current fade animation
+}
+}

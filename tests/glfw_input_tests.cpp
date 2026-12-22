@@ -1,0 +1,92 @@
+// Exercises internal/glfw_input.cpp against a fake GLFW: callback chaining, swallowing while the
+// menu is open, re-chaining when the game replaces a callback, and restoring on uninstall.
+#include "internal/internal.h"
+#include "internal/glfw_api.h"
+#include "core/client.h"
+#include "core/keys.h"
+#include "imgui.h"
+#include <cstdio>
+#include <cstdlib>
+
+namespace grinch::internal { void* g_window = nullptr; bool acceptsInput() { return true; } }
+using namespace grinch;
+namespace gl = grinch::glfw;
+
+static int failures = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
+
+static gl::KeyFun gKey; static gl::CharFun gChar; static gl::MouseButtonFun gMouse;
+static gl::ScrollFun gScroll; static gl::CursorPosFun gCursor;
+static int gameKeys = 0, gameChars = 0, gameMouse = 0, gameScroll = 0, gameCursor = 0, game2Keys = 0;
+static int dummyWindow;
+static void* W() { return &dummyWindow; }
+
+static void gameKey(gl::Window*, int, int, int, int) { ++gameKeys; }
+static void game2Key(gl::Window*, int, int, int, int) { ++game2Keys; }
+static void gameCharCb(gl::Window*, unsigned) { ++gameChars; }
+static void gameMouseCb(gl::Window*, int, int, int) { ++gameMouse; }
+static void gameScrollCb(gl::Window*, double, double) { ++gameScroll; }
+static void gameCursorCb(gl::Window*, double, double) { ++gameCursor; }
+
+template <typename F> static F swap(F& slot, F next) { F old = slot; slot = next; return old; }
+
+int main() {
+  gl::api.getWindowSize = [](gl::Window*, int* w, int* h) { *w = 1280; *h = 720; };
+  gl::api.getFramebufferSize = [](gl::Window*, int* w, int* h) { *w = 2560; *h = 1440; };
+  gl::api.getCursorPos = [](gl::Window*, double* x, double* y) { *x = 100; *y = 50; };
+  gl::api.setKeyCallback = [](gl::Window*, gl::KeyFun f) { return swap(gKey, f); };
+  gl::api.setCharCallback = [](gl::Window*, gl::CharFun f) { return swap(gChar, f); };
+  gl::api.setMouseButtonCallback = [](gl::Window*, gl::MouseButtonFun f) { return swap(gMouse, f); };
+  gl::api.setScrollCallback = [](gl::Window*, gl::ScrollFun f) { return swap(gScroll, f); };
+  gl::api.setCursorPosCallback = [](gl::Window*, gl::CursorPosFun f) { return swap(gCursor, f); };
+  gKey = gameKey; gChar = gameCharCb; gMouse = gameMouseCb; gScroll = gameScrollCb; gCursor = gameCursorCb;
+
+  ImGui::CreateContext();
+  ImGui::GetIO().Fonts->AddFontDefault();
+  internal::g_window = W();
+  CHECK(internal::installInput(W()));
+  CHECK(gKey != gameKey && gKey != nullptr);   // ours is installed
+
+  // menu closed: everything reaches the game
+  client().setMenuOpen(false);
+  gKey(W(), keys::K_W, 0, gl::PRESS, 0);
+  gChar(W(), 'a'); gMouse(W(), 0, gl::PRESS, 0); gScroll(W(), 0, 1); gCursor(W(), 5, 5);
+  CHECK(gameKeys == 1 && gameChars == 1 && gameMouse == 1 && gameScroll == 1 && gameCursor == 1);
+  CHECK(client().keyDown(keys::K_W));
+
+  // the menu key opens the menu and that very press is swallowed
+  gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+  CHECK(client().menuOpen.load());
+  CHECK(gameKeys == 1);
+
+  // menu open: events are swallowed and feed ImGui
+  gKey(W(), keys::K_A, 0, gl::PRESS, 0);
+  gChar(W(), 'x'); gMouse(W(), 0, gl::PRESS, 0); gScroll(W(), 0, 1); gCursor(W(), 7, 7);
+  CHECK(gameKeys == 1 && gameChars == 1 && gameMouse == 1 && gameScroll == 1 && gameCursor == 1);
+
+  internal::inputNewFrame();
+  ImGuiIO& io = ImGui::GetIO();
+  CHECK(io.DisplaySize.x == 1280 && io.DisplaySize.y == 720);
+  CHECK(io.DisplayFramebufferScale.x == 2.0f && io.DisplayFramebufferScale.y == 2.0f);
+
+  // key release of the menu key while open stays in the menu; then it closes again
+  gKey(W(), client().menuKey, 0, 0, 0);
+  gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+  CHECK(!client().menuOpen.load());
+
+  // the game re-registers its own key callback: refreshInput re-chains in front of it
+  gKey = game2Key;
+  internal::refreshInput(W());
+  CHECK(gKey != game2Key);
+  gKey(W(), keys::K_S, 0, gl::PRESS, 0);
+  CHECK(game2Keys == 1);
+
+  // uninstall puts the game's callbacks back
+  internal::uninstallInput(W());
+  CHECK(gKey == game2Key && gChar == gameCharCb && gMouse == gameMouseCb);
+
+  ImGui::DestroyContext();
+  if (failures) return 1;
+  std::puts("GLFW input chain checks passed");
+  return 0;
+}
