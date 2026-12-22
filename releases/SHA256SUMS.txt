@@ -1,2 +1,0 @@
-97622d3e07d1f86d8ba895f35cf54c94dc12a70fcb8e2bc954a7b9075b1001f8  0.1-linux-debug/grinch-fabric-1.21.11-linux.jar
-6b4d980a2ab42cf9629e30608f06d1fda1b50059ed3d6e4ec6dedc499d87ef4c  0.1-linux-release/grinch-fabric-1.21.11-linux.jar
