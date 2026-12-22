@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.class_1297", remap = false)
-abstract class EntityMixin {
+abstract class GrinchEntityHook {
     @Inject(method = "method_5872(DD)V", at = @At("HEAD"), cancellable = true)
     private void grinch$turnFreecam(double dx, double dy, CallbackInfo ci) {
         if (GrinchClient.turnCamera(this, dx, dy)) ci.cancel();

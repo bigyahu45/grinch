@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.class_310", remap = false)
-abstract class MinecraftClientMixin {
+abstract class GrinchClientCloseHook {
     @Inject(method = "close()V", at = @At("HEAD"), remap = false)
     private void grinch$close(CallbackInfo ci) {
         GrinchClient.stop();

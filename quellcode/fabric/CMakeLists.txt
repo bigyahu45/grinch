@@ -83,10 +83,10 @@ set(GRINCH_FABRIC_STAGING "${CMAKE_CURRENT_BINARY_DIR}/staging")
 set(GRINCH_FABRIC_NATIVE_RESOURCE "native/linux-x86_64/libgrinch-fabric-native.so")
 set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchClient.java"
-  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/CameraMixin.java"
-  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/EntityMixin.java"
-  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/RenderSystemMixin.java"
-  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/MinecraftClientMixin.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchCameraUpdateHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchEntityHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchFlipFrameHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchClientCloseHook.java"
   "${ACTIVITY_JAVA}")
 
 add_custom_command(

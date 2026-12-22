@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "com.mojang.blaze3d.systems.RenderSystem", remap = false)
-abstract class RenderSystemMixin {
+abstract class GrinchFlipFrameHook {
     // 1.21.11 production intermediary descriptor. At HEAD the game frame is complete and
     // flipFrame has not swapped yet (independent of other mods redirecting glfwSwapBuffers).
     @Inject(
