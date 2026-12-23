@@ -239,6 +239,8 @@ public:
   virtual int blockIndexAt(const Vec3& pos, const std::vector<std::string>& names) { return -2; }
   // ^ index of the block at pos within `names` (registry paths like "diamond_ore"), -1 = no match, -2 = unsupported
   virtual std::string blockNameAt(const Vec3& pos) { return {}; } // registry path of the block at pos ("" = air)
+  // Is the liquid at pos a source block (the only kind a bucket picks up)? 1 yes, 0 no, -1 unsupported.
+  virtual int liquidSourceAt(const Vec3& pos) { return -1; }
   virtual void blockScanSections(const Vec3& center, int range, std::vector<BlockScanSection>& out) { out.clear(); }
   virtual void scanBlockSection(BlockScanSection section, const BlockScanTargets& targets, std::vector<Vec3>& out) { out.clear(); }
   virtual bool blockScanBox(const Vec3& cell, const BlockScanTargets& targets, Box3& box, uint32_t& color) { return false; }

@@ -111,6 +111,7 @@ public:
   uint64_t crosshairEntity() override;
   int blockIndexAt(const Vec3& pos, const std::vector<std::string>& names) override;
   std::string blockNameAt(const Vec3& pos) override;
+  int liquidSourceAt(const Vec3& pos) override;
   void blockScanSections(const Vec3& center, int range, std::vector<BlockScanSection>& out) override;
   void scanBlockSection(BlockScanSection section, const BlockScanTargets& targets, std::vector<Vec3>& out) override;
   bool blockScanBox(const Vec3& cell, const BlockScanTargets& targets, Box3& box, uint32_t& color) override;

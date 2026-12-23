@@ -3,6 +3,7 @@
 // can't (render-layer effects, packet events, per-enchantment reads), the closest
 // native approximation is used and noted at the site.
 #include "modules/port_helpers.h"
+#include "modules/own_liquids.h"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -168,6 +169,43 @@ struct AutoDrainB : Behavior {
     return false;
   }
 
+  // our own liquid (see own_liquids.h)
+  bool ownerOk(Module& m, Game& g, int x, int y, int z) {
+    const std::string mode = m.enumVal("auto-drain-own");
+    if (mode == "All") return true;
+    const int64_t age = liquids::ownAge(g, x, y, z);
+    if (mode == "Only Mine") return age >= 0 && age >= (int64_t)m.fval("auto-drain-own-delay");
+    return age < 0;
+  }
+
+  // The source block a bucket used along this ray picks up: the first one it meets, flowing
+  // liquid does not count. stopAtBlocks: any other block in between ends the ray.
+  static bool firstSource(Game& g, const Vec3& eye, const Vec3& dir, float reach, bool stopAtBlocks, int out[3]) {
+    const float o[3] = { eye.x, eye.y, eye.z }, d[3] = { dir.x, dir.y, dir.z };
+    int step[3];
+    float next[3], delta[3];
+    for (int i = 0; i < 3; i++) {
+      out[i] = (int)std::floor(o[i]);
+      step[i] = d[i] < 0.f ? -1 : 1;
+      delta[i] = std::abs(d[i]) < 1e-6f ? 1e9f : 1.f / std::abs(d[i]);
+      next[i] = (d[i] < 0.f ? o[i] - (float)out[i] : (float)out[i] + 1.f - o[i]) * delta[i];
+    }
+    for (float t = 0.f; t <= reach;) {
+      if (liquids::sourceAt(g, out[0], out[1], out[2]) != liquids::None) return true;
+      if (stopAtBlocks) {
+        std::string n = lower(g.blockNameAt(Vec3((float)out[0] + 0.5f, (float)out[1] + 0.5f, (float)out[2] + 0.5f)));
+        if (!n.empty() && !isId(n, "water") && !isId(n, "lava")) return false;
+      }
+      int k = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
+      t = next[k];
+      out[k] += step[k];
+      next[k] += delta[k];
+    }
+    return false;
+  }
+
+  void frame(Module&, Game& g, const GameSnapshot& s) override { liquids::update(g, s); } // also while off
+
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -175,21 +213,31 @@ struct AutoDrainB : Behavior {
     // find the target liquid
     Vec3 liq{};
     bool found = false;
+    int c[3];
+    auto wanted = [&](int x, int y, int z) {
+      Vec3 b((float)x, (float)y, (float)z);
+      return liquidOk(m, g, g.blockNameAt(Vec3(b.x + 0.5f, b.y + 0.5f, b.z + 0.5f)), b) && ownerOk(m, g, x, y, z);
+    };
     if (m.enumVal("auto-drain-mode") == "Legit") { // whatever the crosshair rests on
-      Vec3 b;
-      std::string n = raycastBlock(g, s, b);
-      if (!n.empty() && liquidOk(m, g, n, b)) { liq = b; found = true; }
+      if (firstSource(g, s.self.eye, mcLookDir(s.self.yaw, s.self.pitch), 5.f, true, c) && wanted(c[0], c[1], c[2])) {
+        liq = Vec3((float)c[0], (float)c[1], (float)c[2]);
+        found = true;
+      }
     } else { // Silent Aim: nearest enabled liquid within scoop reach
       float bestD = 4.5f;
-      Vec3 base = blockCoord(s.self.pos);
-      for (int dy = -2; dy <= 1 && !found; dy++)
-        for (int dx = -3; dx <= 3 && !found; dx++)
-          for (int dz = -3; dz <= 3 && !found; dz++) {
-            Vec3 b(base.x + (float)dx, base.y + (float)dy, base.z + (float)dz);
-            std::string n = g.blockNameAt(Vec3(b.x + 0.5f, b.y + 0.5f, b.z + 0.5f));
-            if (n.empty() || !liquidOk(m, g, n, b)) continue;
-            float d = s.self.eye.distTo(Vec3(b.x + 0.5f, b.y + 0.5f, b.z + 0.5f));
-            if (d < bestD) { bestD = d; liq = b; found = true; }
+      const int bx = (int)std::floor(s.self.pos.x), by = (int)std::floor(s.self.pos.y), bz = (int)std::floor(s.self.pos.z);
+      for (int y = by - 2; y <= by + 1; y++)
+        for (int x = bx - 3; x <= bx + 3; x++)
+          for (int z = bz - 3; z <= bz + 3; z++) {
+            Vec3 mid((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f);
+            float d = s.self.eye.distTo(mid);
+            if (d >= bestD || liquids::sourceAt(g, x, y, z) == liquids::None || !wanted(x, y, z)) continue;
+            // another source in front would be scooped instead: fine only if that one is wanted too
+            if (d > 0.01f && firstSource(g, s.self.eye, (mid - s.self.eye) * (1.f / d), d, false, c) &&
+                (c[0] != x || c[1] != y || c[2] != z) && !wanted(c[0], c[1], c[2])) continue;
+            bestD = d;
+            liq = Vec3((float)x, (float)y, (float)z);
+            found = true;
           }
     }
     if (!found) return;

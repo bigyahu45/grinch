@@ -47,6 +47,17 @@ else()
   message(STATUS "Grinch: no Fabric libraries found -- compiling against built-in compile-only stubs")
 endif()
 
+# Minecraft types named in hook signatures. Compile-only, like the stubs above.
+set(_minecraft_classes "${CMAKE_CURRENT_BINARY_DIR}/minecraft-stub-classes")
+file(MAKE_DIRECTORY "${_minecraft_classes}")
+file(GLOB_RECURSE _minecraft_sources "${CMAKE_CURRENT_SOURCE_DIR}/stubs-minecraft/*.java")
+execute_process(COMMAND "${GRINCH_ACTIVITY_JAVAC}" --release 21 -proc:none -encoding UTF-8
+  -d "${_minecraft_classes}" ${_minecraft_sources} RESULT_VARIABLE _stub_result ERROR_VARIABLE _stub_error)
+if (NOT _stub_result EQUAL 0)
+  message(FATAL_ERROR "Compile-only Minecraft stubs failed: ${_stub_error}")
+endif()
+string(APPEND GRINCH_FABRIC_JAVA_CLASSPATH ":${_minecraft_classes}")
+
 # ---- native library --------------------------------------------------------------------------
 find_package(OpenGL REQUIRED)
 if (TARGET OpenGL::OpenGL)
@@ -96,6 +107,7 @@ set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchClient.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchCameraUpdateHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchEntityHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchBucketHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchFlipFrameHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchClientCloseHook.java"
   "${ACTIVITY_JAVA}")

@@ -3,6 +3,7 @@
 
 #include "internal/glfw_api.h"
 #include "core/client.h"
+#include "modules/own_liquids.h"
 #include <exception>
 #include <vector>
 
@@ -69,6 +70,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_grinch_fabric_GrinchClient_nativeTurn
   if (!grinch::internal::acceptsInput()) return JNI_FALSE;
   grinch::jvm::env = env;
   return grinch::internal::gameAdapter().turnFreecam(entity, dx, dy) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Our bucket was emptied. In singleplayer the server thread runs the same code: only the client's counts.
+extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeBucketEmptied(
+    JNIEnv*, jclass, jint x, jint y, jint z) {
+  if (grinch::internal::acceptsInput()) grinch::bh::liquids::placed(x, y, z);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeNotify(

@@ -183,6 +183,8 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Bool("auto-drain-liquid-lava", "Liquid: Lava", true, ""),
   Setting::Bool("auto-drain-liquid-water-on-web", "Liquid: Water On Web", true, ""),
   Setting::Bool("auto-drain-liquid-lava-on-web", "Liquid: Lava On Web", true, ""),
+  Setting::Enum("auto-drain-own", "Own Liquid", {"Ignore Mine","Only Mine","All"}, 0, "Water and lava from your own bucket. Ignore Mine leaves it alone; Only Mine collects nothing else; All makes no difference."),
+  Setting::Float("auto-drain-own-delay", "Own Liquid Delay", 500.0f, 0.0f, 5000.0f, 50.0f, 0, "Only Mine: leaves your liquid in place this long before collecting it (ms)."),
   Setting::Float("auto-drain-delay-min", "Delay min", 50.0f, 0.0f, 600.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Float("auto-drain-delay-max", "Delay max", 100.0f, 0.0f, 600.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Enum("auto-drain-swap", "Swap", {"None","Normal"}, 0, "Switches to an empty bucket when targeting liquid."),

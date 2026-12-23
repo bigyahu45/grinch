@@ -10,7 +10,7 @@ if(CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_TRY_COMPILE_CONFIGURATION)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
 endif()
 project(GRINCH LANGUAGES C CXX)
-set(GRINCH_VERSION "0.11")
+set(GRINCH_VERSION "0.12")
 
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   message(FATAL_ERROR "This Grinch port targets Linux x86_64 (Omarchy / Arch Linux).")
@@ -45,6 +45,7 @@ add_library(grinch_core STATIC
   modules/port_mace.cpp
   modules/port_combat.cpp
   modules/port_utility.cpp
+  modules/own_liquids.cpp
   modules/port_visual.cpp
   modules/heart_math.cpp
   modules/overlays.cpp)
@@ -66,6 +67,11 @@ if (BUILD_TESTING)
   add_test(NAME activity_ui_config COMMAND grinch_activity_ui_tests)
   add_test(NAME player_bypass_display COMMAND grinch_activity_ui_tests --player-bypass)
   add_test(NAME block_esp_scan COMMAND grinch_activity_ui_tests --block-esp)
+  add_executable(grinch_auto_drain_tests tests/auto_drain_tests.cpp)
+  target_link_libraries(grinch_auto_drain_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" ${CMAKE_DL_LIBS})
+  add_test(NAME auto_drain COMMAND grinch_auto_drain_tests)
+  set_tests_properties(auto_drain PROPERTIES
+    ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/drain-test-profile")
   add_executable(grinch_glfw_input_tests tests/glfw_input_tests.cpp internal/glfw_input.cpp internal/glfw_api.cpp)
   target_include_directories(grinch_glfw_input_tests PRIVATE ${CMAKE_SOURCE_DIR})
   target_link_libraries(grinch_glfw_input_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" imgui ${CMAKE_DL_LIBS})

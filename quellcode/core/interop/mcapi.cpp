@@ -16,7 +16,7 @@ using grinch::friends;
 // ---------------------------------------------------------------- caches
 #define JC(a) static jclass C_##a = nullptr
 JC(Mc); JC(Lp); JC(Acp); JC(Cl); JC(Ent); JC(Liv); JC(Pl); JC(Opt); JC(Key); JC(Oi); JC(Gm); JC(Inv);
-JC(Is); JC(Itm); JC(Blk); JC(Bsb); JC(Block); JC(Gr); JC(Cam); JC(Ms); JC(Trm); JC(Atr); JC(Amap); JC(Ainst);
+JC(Is); JC(Itm); JC(Blk); JC(Bsb); JC(Fls); JC(Block); JC(Gr); JC(Cam); JC(Ms); JC(Trm); JC(Atr); JC(Amap); JC(Ainst);
 JC(Cc); JC(Gm2); JC(Gui); JC(Scr); JC(Acs); JC(Acm); JC(Slot); JC(Sb); JC(Pt); JC(Tm); JC(Tmv); JC(Hr); JC(Hrt);
 JC(Ehr); JC(Bhr); JC(V3); JC(V2); JC(Ab); JC(Bp); JC(Vi); JC(Ck); JC(Ih); JC(Dir); JC(Cmp); JC(Cf); JC(Mh);
 JC(Win); JC(Dt); JC(Dtt); JC(Plst); JC(Scl); JC(Conn); JC(Ie); JC(Fd); JC(Reg); JC(Rgy); JC(Rl); JC(Lvl);
@@ -104,7 +104,7 @@ DECL_M(Gm, startDestroyBlock); DECL_M(Gm, continueDestroyBlock); DECL_M(Gm, stop
 DECL_M(Gm, releaseUsingItem); DECL_M(Gm, ensureHasSentCarriedItem); DECL_M(Gm, getPlayerMode);
 DECL_M(Inv, getSelectedSlot); DECL_M(Inv, setSelectedSlot); DECL_M(Inv, getSelectedItem); DECL_M(Inv, getNonEquipmentItems);
 DECL_M(Is, getItem); DECL_M(Is, getCount); DECL_M(Is, isEmpty); DECL_M(Is, getHoverName); DECL_M(Is, getDamageValue); DECL_M(Is, isEnchanted);
-DECL_M(Bsb, isAir); DECL_M(Bsb, getBlock); DECL_M(Bsb, getProp); DECL_M(Block, defaultBlockState);
+DECL_M(Bsb, isAir); DECL_M(Bsb, getBlock); DECL_M(Bsb, getProp); DECL_M(Bsb, getFluidState); DECL_M(Fls, isSource); DECL_M(Block, defaultBlockState);
 DECL_M(Gr, getFov); DECL_M(Gr, pick);
 DECL_M(Cam, xRot); DECL_M(Cam, yRot);
 DECL_M(Ms, getPlayerList); DECL_M(Ms, getConnection);
@@ -223,7 +223,7 @@ bool init() {
     {&C_Mc, M::Mc::kClass}, {&C_Lp, M::Lp::kClass}, {&C_Acp, M::Acp::kClass}, {&C_Cl, M::Cl::kClass},
     {&C_Ent, M::Ent::kClass}, {&C_Liv, M::Liv::kClass}, {&C_Pl, M::Pl::kClass}, {&C_Opt, M::Opt::kClass},
     {&C_Key, M::Key::kClass}, {&C_Oi, M::Oi::kClass}, {&C_Gm, M::Gm::kClass}, {&C_Inv, M::Inv::kClass},
-    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass},
+    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass}, {&C_Fls, M::Fls::kClass},
     {&C_Block, M::Block::kClass}, {&C_Gr, M::Gr::kClass}, {&C_Cam, M::Cam::kClass}, {&C_Ms, M::Ms::kClass},
     {&C_Ct, M::Ct::kClass},
     {&C_Trm, M::Trm::kClass}, {&C_Atr, M::Atr::kClass}, {&C_Amap, M::Amap::kClass}, {&C_Ainst, M::Ainst::kClass},
@@ -362,7 +362,7 @@ bool init() {
   BIND_M(Gm, releaseUsingItem); BIND_M(Gm, ensureHasSentCarriedItem); BIND_M(Gm, getPlayerMode);
   BIND_M(Inv, getSelectedSlot); BIND_M(Inv, setSelectedSlot); BIND_M(Inv, getSelectedItem); BIND_M(Inv, getNonEquipmentItems);
   BIND_M(Is, getItem); BIND_M(Is, getCount); BIND_M(Is, isEmpty); BIND_M(Is, getHoverName); BIND_M(Is, getDamageValue); BIND_M(Is, isEnchanted);
-  BIND_M(Bsb, isAir); BIND_M(Bsb, getBlock); BIND_M(Bsb, getProp); BIND_M(Block, defaultBlockState);
+  BIND_M(Bsb, isAir); BIND_M(Bsb, getBlock); BIND_M(Bsb, getProp); BIND_M(Bsb, getFluidState); BIND_M(Fls, isSource); BIND_M(Block, defaultBlockState);
   BIND_M(Gr, getFov); BIND_M(Gr, pick);
   BIND_M(Cam, xRot); BIND_M(Cam, yRot);
   BIND_M(Ms, getPlayerList); BIND_M(Ms, getConnection);
@@ -2275,6 +2275,19 @@ std::string InternalGame::blockNameAt(const Vec3& pos) {
       e->DeleteLocalRef(block);
     }
   }
+  e->DeleteLocalRef(state);
+  return out;
+}
+
+int InternalGame::liquidSourceAt(const Vec3& pos) {
+  JNIEnv* e = jvm::env;
+  if (!F::M_Bsb_getFluidState || !F::M_Fls_isSource) return -1;
+  jobject state = F::blockStateObj(pos);
+  if (!state) return 0;
+  jobject fluid = e->CallObjectMethod(state, F::M_Bsb_getFluidState);
+  if (e->ExceptionCheck()) e->ExceptionClear();
+  int out = fluid && F::callBool(fluid, F::M_Fls_isSource) ? 1 : 0;
+  if (fluid) e->DeleteLocalRef(fluid);
   e->DeleteLocalRef(state);
   return out;
 }

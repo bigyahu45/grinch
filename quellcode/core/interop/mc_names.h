@@ -589,6 +589,15 @@ namespace Bsb {
   // StateHolder.get(Property) -> Comparable (inherited from class_2688)
   constexpr const char* m_getProp = "method_11654";
   constexpr const char* md_getProp = "(Lnet/minecraft/class_2769;)Ljava/lang/Comparable;";
+  constexpr const char* m_getFluidState = "method_26227";
+  constexpr const char* md_getFluidState = "()Lnet/minecraft/class_3610;";
+}
+
+// net.minecraft.world.level.material.FluidState
+namespace Fls {
+  constexpr const char* kClass = "net.minecraft.class_3610";
+  constexpr const char* m_isSource = "method_15771";
+  constexpr const char* md_isSource = "()Z";
 }
 
 // net.minecraft.world.level.block.state.properties.BlockStateProperties
