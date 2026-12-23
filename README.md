@@ -5,13 +5,13 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.12-release.jar` – normal benutzen
-  - `grinch-0.12-debug.jar` – mit Debug-Symbolen
-  - `grinch-0.11-*.jar` – ältere Version
+  - `grinch-0.13-release.jar` – normal benutzen
+  - `grinch-0.13-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.12-*.jar` – ältere Version
 
-**Neueste Version: 0.12**
+**Neueste Version: 0.13**
 
-Diagnose: Die Mod schreibt `[Grinch 0.12] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.13] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -33,6 +33,8 @@ Status: gebaut und per Unit-/Fake-GLFW-/JVM-Ladetest geprüft, nicht im echten M
 0.11: Menü und Modul-Hotkeys reagieren nicht mehr in Chat, Inventar und anderen Fenstern. Esc schließt das Menü immer beim ersten Drücken. Tasten bleiben beim Öffnen nicht mehr hängen.
 
 0.12: Auto Drain erkennt eigenes Wasser und eigene Lava (Einstellung „Own Liquid“) und zielt nur noch auf Quellblöcke.
+
+0.13: Die Akzentfarbe gilt für Menü, HUD und alle Module mit Theme-Farbe. Farbfelder von Player ESP, Item ESP und Trajectories angeschlossen.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

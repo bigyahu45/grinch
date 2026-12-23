@@ -31,7 +31,7 @@ void notify(Game& game, const std::string& text, uint32_t color, bool chat, bool
 Vec2 card(Module& m, const GameSnapshot& s, DrawList& dl, uint32_t color,
   const std::string& title, float width, float height, float defaultY) {
   Vec2 p = place(m, s, width, height, 16, defaultY);
-  dl.rectFilled(p, p + Vec2(width, height), opacity(theme::INK, 235), 7);
+  dl.rectFilled(p, p + Vec2(width, height), opacity(theme::tint(theme::INK), 235), 7);
   dl.rectOutline(p, p + Vec2(width, height), opacity(color, 100), 1, 7);
   dl.rectFilled(p + Vec2(9, 11), p + Vec2(12, 27), color, 1.5f);
   dl.text(p + Vec2(20, 10), title, theme::TEXT, 14);
@@ -40,7 +40,7 @@ Vec2 card(Module& m, const GameSnapshot& s, DrawList& dl, uint32_t color,
 void label(DrawList& dl, Vec2 at, const std::string& text, uint32_t color, float size = 12) {
   Vec2 extent = dl.textSize(text, size);
   Vec2 p(at.x - extent.x * .5f, at.y - extent.y - 5);
-  dl.rectFilled(p - Vec2(5, 3), p + extent + Vec2(5, 3), opacity(theme::INK, 220), 3);
+  dl.rectFilled(p - Vec2(5, 3), p + extent + Vec2(5, 3), opacity(theme::tint(theme::INK), 220), 3);
   dl.text(p, text, color, size);
 }
 void worldLine(DrawList& dl, const GameSnapshot& s, a::Position from, a::Position to, uint32_t color, float width = 1) {
@@ -500,7 +500,7 @@ public:
     dl.text(p + Vec2(12, 99), survey, theme::TEXT_DIM, 11);
     if (mini) {
       Vec2 origin = p + Vec2(12, 126); constexpr float cell = 5.f;
-      dl.rectFilled(origin, origin + Vec2(105, 105), opacity(theme::RAISED, 230), 3);
+      dl.rectFilled(origin, origin + Vec2(105, 105), opacity(theme::tint(theme::RAISED), 230), 3);
       a::Chunk center = focusView ? focusView->peak : a::chunkOf(pos(s.self.pos));
       auto plot = [&](a::Chunk c, uint32_t col) {
         int x = c.x - center.x + 10, z = c.z - center.z + 10;

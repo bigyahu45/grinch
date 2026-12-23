@@ -312,7 +312,7 @@ struct JumpCirclesB : Behavior {
       if (wasGround_.size() > 128) wasGround_.clear();
     }
 
-    uint32_t col = m.bval("jump-circles-theme-color") ? theme::ACCENT : m.cval("jump-circles-color");
+    uint32_t col = m.bval("jump-circles-theme-color") ? theme::accent() : m.cval("jump-circles-color");
     float maxR = m.fval("jump-circles-max-radius");
     float thickB = m.fval("jump-circles-thickness");
     float glowB = m.fval("jump-circles-glow-distance");
@@ -409,7 +409,7 @@ struct PearlTrajectoryB : Behavior {
 
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame) return;
-    uint32_t col = m.bval("pearl-trajectory-theme-color") ? theme::ACCENT : m.cval("pearl-trajectory-line-color");
+    uint32_t col = m.bval("pearl-trajectory-theme-color") ? theme::accent() : m.cval("pearl-trajectory-line-color");
     bool line = m.bval("pearl-trajectory-render-line");
     for (auto& kv : paths_) {
       Path& p = kv.second;
@@ -437,7 +437,7 @@ struct PearlTrajectoryB : Behavior {
         dl.rectFilled(Vec2(lp.x - ts.x * 0.5f - 5.f, lp.y - ts.y * 0.5f - 4.f),
                       Vec2(lp.x + ts.x * 0.5f + 5.f, lp.y + ts.y * 0.5f + 4.f), 0xB40F0F12u, 5.f);
       dl.text(Vec2(lp.x - ts.x * 0.5f, lp.y - ts.y * 0.5f), tag, 0xFFE8E6E3u, sz);
-      dl.circleFilled(lp, 3.f * scale, withAlpha(theme::ACCENT, 0.8f), withAlpha(theme::ACCENT, 0.4f), 10);
+      dl.circleFilled(lp, 3.f * scale, withAlpha(theme::accent(), 0.8f), withAlpha(theme::accent(), 0.4f), 10);
     }
   }
   void onDisable(Module& m) override { paths_.clear(); (void)m; }
@@ -571,7 +571,7 @@ struct TrailsB : Behavior {
 
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame) return;
-    uint32_t col = m.bval("trails-theme-color") ? theme::ACCENT : m.cval("trails-color");
+    uint32_t col = m.bval("trails-theme-color") ? theme::accent() : m.cval("trails-color");
     std::string mode = m.enumVal("trails-mode");
     float dur = m.fval("trails-duration");
     float size = m.fval("trails-size");
@@ -631,7 +631,7 @@ struct WeatherB : Behavior {
 
     uint32_t tint;
     if (m.bval("weather-theme-color")) {
-      tint = mode == "Snow" ? theme::WHITE : (mode == "Embers" ? theme::ORANGE : (mode == "Fireflies" ? theme::YELLOW : theme::ACCENT));
+      tint = mode == "Snow" ? theme::WHITE : (mode == "Embers" ? theme::ORANGE : (mode == "Fireflies" ? theme::YELLOW : theme::accent()));
     } else tint = m.cval("weather-color");
 
     for (auto& p : pts_) {

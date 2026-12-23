@@ -156,7 +156,7 @@ void drawNotifications(const GameSnapshot& snap, DrawList& dl, float scale) {
     Vec2 ts = dl.textSize(n.text, size);
     float w = ts.x + 38.f, h = ts.y + 16.f;
     Vec2 tl((float)snap.windowW - 12.f - w + slide, ny - h);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(theme::INK, (uint32_t)(0xF2 * alpha * in)), 6.f);
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(theme::tint(theme::INK), (uint32_t)(0xF2 * alpha * in)), 6.f);
     dl.rectFilled(Vec2(tl.x + 11.f, tl.y + h * 0.5f - 3.f), Vec2(tl.x + 17.f, tl.y + h * 0.5f + 3.f),
                   withAlpha(n.color, (uint32_t)(0xFF * alpha * in)), 1.5f);
     dl.text(Vec2(tl.x + 25.f, tl.y + 8.f), n.text, withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha * in)), size);
@@ -208,7 +208,7 @@ struct NameTagsB : Behavior {
       bool hasTeamColor = e.teamColor != 0xFFFFFFFFu;
       bool teamColored = !friendColored && hasTeamColor && m.bval("name-tags-team-color");
       if (teamColored) nameColor = e.teamColor;
-      else if (m.bval("name-tags-override-name-color") || (hasTeamColor && !friendColored)) nameColor = theme::ACCENT;
+      else if (m.bval("name-tags-override-name-color") || (hasTeamColor && !friendColored)) nameColor = theme::accent();
       if (m.bval("name-tags-health")) {
         float hp = std::max(0.f, e.health);
         char buf[32]; snprintf(buf, sizeof(buf), " %.1f", hp);
@@ -235,7 +235,7 @@ struct NameTagsB : Behavior {
         float lum = 0.2126f * ((nameColor >> 16) & 0xFF) + 0.7152f * ((nameColor >> 8) & 0xFF) + 0.0722f * (nameColor & 0xFF);
         uint32_t back = teamColored && lum < 50.f ? 0xCCD8D8D8u : 0xAA111111u;
         dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x + ts.x + 5.f, tl.y + ts.y + 3.f), back, 5.f);
-        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x - 2.f, tl.y + ts.y + 3.f), teamColored ? nameColor : 0xFF9510ACu, 5.f);
+        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x - 2.f, tl.y + ts.y + 3.f), teamColored ? nameColor : theme::accent(), 5.f);
       }
       if (m.bval("name-tags-health")) { // heart glyph colored by health
         float hr = std::max(0.f, std::min(1.f, e.health / e.maxHealth));
@@ -265,7 +265,7 @@ struct OutlinesB : Behavior {
       Box3 b = entBox(e, 0.f);
       Vec2 tl, br;
       if (!projBox(snap, b, tl, br)) continue;
-      uint32_t col = entityColor(snap, e, m.bval("outlines-enemy-color") ? theme::ACCENT : 0);
+      uint32_t col = entityColor(snap, e, m.bval("outlines-enemy-color") ? theme::accent() : 0);
       for (int i = 0; i < passes; i++) {
         float grow = (float)i * 1.2f;
         uint32_t alpha = (uint32_t)(0xB0 * (1.f - (float)i / passes));
@@ -341,11 +341,12 @@ struct TrajectoriesB : Behavior {
     if (hitEnt && m.bval("trajectories-show-entity-hit"))
       dl.circleFilled(hitEntScr, 6.f, withAlpha(theme::RED, 0x60), theme::RED, 16);
     if (hitBlock && m.bval("trajectories-show-block-hit")) {
+      const uint32_t mark = m.cval("trajectories-color");
       if (m.enumVal("trajectories-indicator-type") == "Circle")
-        dl.circleFilled(hitBlockScr, 5.f, withAlpha(theme::ACCENT, 0x60), theme::ACCENT, 16);
+        dl.circleFilled(hitBlockScr, 5.f, withAlpha(mark, 0x60), mark, 16);
       else {
         dl.rectOutline(Vec2(hitBlockScr.x - 5.f, hitBlockScr.y - 5.f),
-                      Vec2(hitBlockScr.x + 5.f, hitBlockScr.y + 5.f), theme::ACCENT, 1.5f, 2.f);
+                      Vec2(hitBlockScr.x + 5.f, hitBlockScr.y + 5.f), mark, 1.5f, 2.f);
       }
     }
   }
@@ -670,11 +671,11 @@ struct RadarB : Behavior {
         Vec2 dir = (p - center).normalized();
         p = center + dir * (radius - 4.f);
       }
-      uint32_t col = isFireball ? theme::RED : entityColor(snap, e, m.bval("radar-enemy-color") ? theme::ACCENT : 0);
+      uint32_t col = isFireball ? theme::RED : entityColor(snap, e, m.bval("radar-enemy-color") ? theme::accent() : 0);
       dl.circleFilled(p, isFireball ? 3.f : (e.kind == EntKind::Player ? 4.f : 3.f), col, col, 10);
     }
     // self marker (triangle pointing up)
-    dl.circleFilled(center, 3.5f, theme::ACCENT, theme::ACCENT, 8);
+    dl.circleFilled(center, 3.5f, theme::accent(), theme::accent(), 8);
   }
 };
 REGISTER_BEHAVIOR(RadarB, "radar");
@@ -741,7 +742,7 @@ struct TargetIndicatorB : Behavior {
     Vec2 sp;
     if (!w2s(snap, p, sp)) return;
     float pulse = std::sin((float)(nowMs() % 600) / 600.f * 6.2831853f) * 3.f;
-    uint32_t col = m.bval("target-indicator-override-visual-colors") ? theme::ACCENT : theme::RED;
+    uint32_t col = m.bval("target-indicator-override-visual-colors") ? theme::accent() : theme::RED;
     if (m.enumVal("target-indicator-type") == "Ring") {
       dl.circle(sp, 18.f + pulse, col, 28, 1.6f);
       dl.circle(sp, 13.f - pulse * 0.5f, withAlpha(col, 0x80), 24, 1.f);
@@ -767,7 +768,7 @@ struct ChatB : Behavior {
     // notify on new lines
     if (m.bval("chat-notifications") && snap.chat.size() > seen_) {
       for (size_t i = seen_; i < snap.chat.size(); i++)
-        if (!snap.chat[i].text.empty()) client().notify(snap.chat[i].text, theme::ACCENT, 4.f);
+        if (!snap.chat[i].text.empty()) client().notify(snap.chat[i].text, theme::accent(), 4.f);
     }
     seen_ = snap.chat.size();
 
@@ -814,6 +815,30 @@ REGISTER_BEHAVIOR(ChatB, "chat");
 
 // ================================================================ Player ESP
 namespace {
+// top to bottom, in bands that follow the rounded corners
+void fillGradient(DrawList& dl, Vec2 tl, Vec2 br, uint32_t top, uint32_t bottom, float r) {
+  if (top == bottom) { dl.rectFilled(tl, br, top, r); return; }
+  const float h = br.y - tl.y;
+  const int n = std::max(2, std::min(24, (int)(h / 4.f)));
+  for (int i = 0; i < n; i++) {
+    const float y0 = h * (float)i / (float)n, y1 = h * (float)(i + 1) / (float)n;
+    const float edge = std::min((y0 + y1) * 0.5f, h - (y0 + y1) * 0.5f);
+    const float in = edge < r ? r - std::sqrt(std::max(0.f, r * r - (r - edge) * (r - edge))) : 0.f;
+    dl.rectFilled(Vec2(tl.x + in, tl.y + y0), Vec2(br.x - in, tl.y + y1), lerpColor(top, bottom, ((float)i + 0.5f) / (float)n), 0.f);
+  }
+}
+void outlineGradient(DrawList& dl, Vec2 tl, Vec2 br, uint32_t top, uint32_t bottom, float th) {
+  dl.line(tl, Vec2(br.x, tl.y), top, th);
+  dl.line(Vec2(tl.x, br.y), br, bottom, th);
+  const int n = 12;
+  for (int i = 0; i < n; i++) {
+    const float y0 = tl.y + (br.y - tl.y) * (float)i / (float)n, y1 = tl.y + (br.y - tl.y) * (float)(i + 1) / (float)n;
+    const uint32_t c = lerpColor(top, bottom, ((float)i + 0.5f) / (float)n);
+    dl.line(Vec2(tl.x, y0), Vec2(tl.x, y1), c, th);
+    dl.line(Vec2(br.x, y0), Vec2(br.x, y1), c, th);
+  }
+}
+
 struct PlayerEspB : Behavior {
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load()) return;
@@ -829,7 +854,10 @@ struct PlayerEspB : Behavior {
       if (!entityShown(snap, e, invisibles)) continue;
       Vec3 p = effPos(snap, e);
       if (snap.self.pos.distTo(p) > maxDist) continue;
-      uint32_t col = entityColor(snap, e, m.bval("player-esp-box-color") ? theme::ACCENT : 0);
+      const bool custom = !m.bval("player-esp-menu-color");
+      uint32_t col = custom ? m.cval("player-esp-color") : entityColor(snap, e, m.bval("player-esp-box-color") ? theme::accent() : 0);
+      if (e.friend_) col = m.cval("player-esp-friend-color");
+      const uint32_t low = custom && !e.friend_ && m.bval("player-esp-features-gradient") ? m.cval("player-esp-gradient-color") : col;
       Box3 b = entBox(e, 0.f);
 
       if (boxOn) {
@@ -840,9 +868,10 @@ struct PlayerEspB : Behavior {
           if (!projBox(snap, b, tl, br)) continue;
           float w = br.x - tl.x, h = br.y - tl.y;
           float r = round * std::min(w, h) * 0.5f;
-          if (mode == "2D fill") dl.rectFilled(tl, br, withAlpha(col, 0x30), r);
-          else if (mode == "3D fill") dl.rectFilled(tl, br, withAlpha(col, 0x26), r);
-          else dl.rectOutline(tl, br, col, th, r); // 2D outline
+          if (mode == "2D fill") fillGradient(dl, tl, br, withAlpha(col, 0x30), withAlpha(low, 0x30), r);
+          else if (mode == "3D fill") fillGradient(dl, tl, br, withAlpha(col, 0x26), withAlpha(low, 0x26), r);
+          else if (low == col) dl.rectOutline(tl, br, col, th, r); // 2D outline
+          else outlineGradient(dl, tl, br, col, low, th);
         }
       }
 
@@ -853,7 +882,7 @@ struct PlayerEspB : Behavior {
           float h = br.y - tl.y;
           float frac = std::max(0.f, std::min(1.f, e.health / std::max(1.f, e.maxHealth)));
           dl.rectFilled(Vec2(br.x + 3.f, tl.y), Vec2(br.x + 7.f, br.y), 0x99000000u, 2.f);
-          uint32_t hc = lerpColor(theme::RED, theme::GREEN, frac);
+          uint32_t hc = lerpColor(m.cval("player-esp-health-low"), m.cval("player-esp-health-high"), frac);
           dl.rectFilled(Vec2(br.x + 3.f, br.y - h * frac), Vec2(br.x + 7.f, br.y), hc, 2.f);
         }
       }
@@ -915,7 +944,7 @@ struct ChamsB : Behavior {
     for (auto& e : snap.entities) {
       if (!entityShown(snap, e, true)) continue;
       if (!through && !visible(*g, snap, e)) continue;
-      uint32_t col = colored ? entityColor(snap, e, m.bval("chams-enemy-color") ? theme::ACCENT : 0) : theme::WHITE;
+      uint32_t col = colored ? entityColor(snap, e, m.bval("chams-enemy-color") ? theme::accent() : 0) : theme::WHITE;
       Box3 b = entBox(e, 0.f);
       Vec2 tl, br;
       if (!projBox(snap, b, tl, br)) continue;
@@ -993,7 +1022,7 @@ struct ItemEspB : Behavior {
     if (!snap.inGame) return;
     float maxDist = chunkRange(m.fval("item-esp-range"));
     bool fill = m.enumVal("item-esp-mode") == "Fill";
-    uint32_t col = theme::ACCENT;
+    uint32_t col = theme::accent();
     for (auto& e : snap.items) {
       if (e.dead) continue;
       if (!wantItem(m, e.typeName.empty() ? e.name : e.typeName)) continue;
@@ -1007,6 +1036,10 @@ struct ItemEspB : Behavior {
       std::string label = e.name;
       if (m.bval("item-esp-show-stack-size") && e.stackCount > 1)
         label += " x" + std::to_string(e.stackCount);
+      if (m.bval("item-esp-background")) {
+        Vec2 ts = dl.textSize(label, 12.f);
+        dl.rectFilled(Vec2(tl.x - 4.f, tl.y - 17.f), Vec2(tl.x + ts.x + 4.f, tl.y - 13.f + ts.y), m.cval("item-esp-background-color"), 3.f);
+      }
       dl.text(Vec2(tl.x, tl.y - 15.f), label, theme::TEXT, 12.f);
     }
   }
@@ -1053,7 +1086,7 @@ struct BedPlatesB : Behavior {
                  Vec3(cell.x + 1.1f, cell.y, cell.z + 1.1f)};
       Vec2 ftl, fbr;
       if (projBox(snap, floor, ftl, fbr))
-        dl.rectFilled(ftl, fbr, 0x269510ACu, 3.f);
+        dl.rectFilled(ftl, fbr, withAlpha(theme::accent(), 0x26), 3.f);
     }
   }
 };
@@ -1088,7 +1121,7 @@ struct TracersB : Behavior {
       bool onScreen = vis && sp.x >= 0 && sp.y >= 0 && sp.x <= (float)snap.windowW && sp.y <= (float)snap.windowH;
       if (offOnly && onScreen) continue;
 
-      uint32_t col = entityColor(snap, e, m.bval("tracers-enemy-color") ? theme::ACCENT : 0);
+      uint32_t col = entityColor(snap, e, m.bval("tracers-enemy-color") ? theme::accent() : 0);
       if (distColor) col = lerpColor(theme::RED, theme::GREEN, std::min(1.f, d / 40.f));
       if (flash && d < 6.f) {
         float t = std::sin((float)(now % 300) / 300.f * 6.2831853f) * 0.5f + 0.5f;

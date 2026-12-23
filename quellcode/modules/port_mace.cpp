@@ -911,7 +911,7 @@ struct SpearDamageIndicatorB : Behavior {
     dl.rectFilled(Vec2(s.windowW * 0.5f - ts.x * 0.5f - 8.f, s.windowH * 0.5f + 26.f),
                  Vec2(s.windowW * 0.5f + ts.x * 0.5f + 8.f, s.windowH * 0.5f + 26.f + ts.y + 6.f),
                  0x90111111, 6.f);
-    dl.text(Vec2(s.windowW * 0.5f - ts.x * 0.5f, s.windowH * 0.5f + 29.f), buf, theme::ACCENT, 15.f);
+    dl.text(Vec2(s.windowW * 0.5f - ts.x * 0.5f, s.windowH * 0.5f + 29.f), buf, theme::accent(), 15.f);
   }
 };
 REGISTER_BEHAVIOR(SpearDamageIndicatorB, "spear-damage-indicator");
@@ -1088,7 +1088,7 @@ struct PearlTrajectoryB : Behavior {
     Vec3 v0 = mcLookDir(s.self.yaw, s.self.pitch) * 1.5f;
     std::vector<Vec3> path;
     Vec3 landing = simulatePearl(s.self.eye, v0, 150, &path);
-    uint32_t col = m.bval("pearl-trajectory-theme-color") ? theme::ACCENT : m.cval("pearl-trajectory-line-color");
+    uint32_t col = m.bval("pearl-trajectory-theme-color") ? theme::accent() : m.cval("pearl-trajectory-line-color");
     if (m.bval("pearl-trajectory-render-line")) {
       for (size_t i = 1; i < path.size(); i++) {
         Vec2 a, b;

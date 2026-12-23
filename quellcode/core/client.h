@@ -26,7 +26,7 @@ namespace grinch {
 
 struct Notification {
   std::string text;
-  uint32_t color = theme::ACCENT; // 0xAARRGGBB
+  uint32_t color = theme::accent(); // 0xAARRGGBB
   uint64_t born = 0;              // nowMs
   float life = 3.f;               // seconds
 };
@@ -42,6 +42,7 @@ public:
   ModuleManager& mm() { return mm_; }
   Game* game() { return worldModulesAvailable() ? game_ : nullptr; }
   const GameSnapshot& snap() const { return snap_; }
+  void applyThemeColor(); // the hue setting -> everything drawn with theme::accent() / tint()
   void setWorldModulesAvailable(bool available);
   bool worldModulesAvailable() const { return worldModulesAvailable_; }
 
@@ -100,7 +101,7 @@ public:
   void setModuleEnabled(const char* id, bool on) { setModuleEnabled(mm().byId(id), on); }
 
   // ---- notifications (HUD module renders these) ----
-  void notify(const std::string& text, uint32_t color = theme::ACCENT, float life = 3.f);
+  void notify(const std::string& text, uint32_t color = theme::accent(), float life = 3.f);
   std::deque<Notification> notifications;
 
   // ---- configs ----

@@ -404,7 +404,7 @@ struct BacktrackB : Behavior {
       Vec3 p = backtrackedPos(e.handle, delay, e.pos);
       Box3 ghost{Vec3(p.x - e.size.x / 2, p.y, p.z - e.size.x / 2),
                  Vec3(p.x + e.size.x / 2, p.y + e.size.y, p.z + e.size.x / 2)};
-      drawBox3D(dl, snap, ghost, 0x669510ACu, 1.f);
+      drawBox3D(dl, snap, ghost, (theme::accent() & 0x00FFFFFFu) | 0x66000000u, 1.f);
     }
   }
 };

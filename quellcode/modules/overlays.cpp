@@ -16,7 +16,7 @@ using namespace grinch;
     grinch::Behavior::registerBehavior(id, [] { return std::unique_ptr<grinch::Behavior>(new cls()); })
 
 namespace {
-constexpr uint32_t kCardBg = theme::CARD, kCardText = theme::TEXT, kCardDim = theme::TEXT_DIM;
+constexpr uint32_t kCardText = theme::TEXT, kCardDim = theme::TEXT_DIM;
 
 float textH(DrawList& dl, float size) { return dl.textSize("Ag", size).y; }
 
@@ -56,7 +56,7 @@ struct InventoryHudB : Behavior {
     int rows = hotbar ? 4 : 3;
     float w = pad * 2.f + 9 * tile + 8 * gap, h = pad * 2.f + rows * tile + (rows - 1) * gap;
     Vec2 tl = hudbox::place(m, s, w, h, ((float)s.windowW - w) * 0.5f, (float)s.windowH - h - 72.f);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), kCardBg, 7.f);
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), theme::tint(theme::CARD), 7.f);
     float nameSize = 12.f * scale, countSize = 11.f * scale;
     for (int r = 0; r < rows; r++)
       for (int c = 0; c < 9; c++) {
@@ -88,7 +88,7 @@ struct TargetInfoB : Behavior {
     if (!t && !editing) { m.hudW = m.hudH = 0.f; return; }
     float sc = m.fval("target-info-scale"), w = 220.f * sc, h = 70.f * sc, pad = 10.f * sc;
     Vec2 tl = hudbox::place(m, s, w, h, ((float)s.windowW - w) * 0.5f + 150.f, (float)s.windowH * 0.5f + 40.f);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), kCardBg, 7.f);
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), theme::tint(theme::CARD), 7.f);
     float big = 16.f * sc, sub = 13.f * sc;
     if (!t) {
       dl.text(Vec2(tl.x + pad, tl.y + pad), "No target", kCardDim, big);
@@ -178,7 +178,7 @@ struct DuelInfoB : Behavior {
     float sc = m.fval("duel-info-scale"), w = 240.f * sc, pad = 12.f * sc, rowH = 50.f * sc, nameH = 30.f * sc;
     float h = pad * 2.f + nameH + 2.f * rowH;
     Vec2 tl = hudbox::place(m, s, w, h, (float)s.windowW - w - 24.f, (float)s.windowH * 0.5f - h * 0.5f);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), kCardBg, 7.f);
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), theme::tint(theme::CARD), 7.f);
     float nameSize = 15.f * sc;
     dl.circle(Vec2(tl.x + pad + 6.f * sc, tl.y + pad + 9.f * sc), 5.5f * sc, kCardDim, 16, 1.5f);
     dl.circleFilled(Vec2(tl.x + pad + 6.f * sc, tl.y + pad + 9.f * sc), 1.8f * sc, kCardDim, 0, 10);

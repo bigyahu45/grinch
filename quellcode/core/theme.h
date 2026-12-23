@@ -5,9 +5,7 @@
 
 namespace grinch::theme {
 
-constexpr uint32_t ACCENT_A = 0xFF6E8F4C;
-constexpr uint32_t ACCENT_B = 0xFF9FC274;
-constexpr uint32_t ACCENT   = ACCENT_B;
+constexpr uint32_t ACCENT = 0xFF9FC274; // the default only: draw with accent()
 
 constexpr uint32_t INK    = 0xFF1B211F; // window
 constexpr uint32_t RAIL   = 0xFF151A18; // navigation, HUD bars
@@ -36,9 +34,8 @@ inline float g(uint32_t argb) { return ((argb >> 8) & 0xFF) / 255.f; }
 inline float b(uint32_t argb) { return (argb & 0xFF) / 255.f; }
 inline float a(uint32_t argb) { return ((argb >> 24) & 0xFF) / 255.f; }
 
-// The GUI Theme color for a hue in degrees, 0xAARRGGBB. Saturation and value are the accent's own.
-inline uint32_t hueColor(float hue, float val = 0.76f, uint32_t alpha = 0xFF) {
-  const float sat = 0.40f;
+// Hue in degrees, the rest 0..1. hueColor: the accent color for a hue.
+inline uint32_t hsv(float hue, float sat, float val, uint32_t alpha = 0xFF) {
   float h = hue / 60.f;
   while (h < 0.f) h += 6.f;
   while (h >= 6.f) h -= 6.f;
@@ -48,16 +45,22 @@ inline uint32_t hueColor(float hue, float val = 0.76f, uint32_t alpha = 0xFF) {
   auto byte = [](float x) { return (uint32_t)(x * 255.f + 0.5f); };
   return (alpha << 24) | (byte(c[sector][0]) << 16) | (byte(c[sector][1]) << 8) | byte(c[sector][2]);
 }
+inline uint32_t hueColor(float hue, float val = 0.76f, uint32_t alpha = 0xFF) { return hsv(hue, 0.40f, val, alpha); }
 static constexpr float kDefaultHue = 87.f; // ACCENT
 
-// 0..1 mix of ACCENT_A and ACCENT_B.
-constexpr uint32_t accentMix(float t) {
-  uint32_t out = 0xFF000000u;
-  for (int shift = 0; shift <= 16; shift += 8) {
-    float a = (float)((ACCENT_A >> shift) & 0xFF), b = (float)((ACCENT_B >> shift) & 0xFF);
-    out |= (uint32_t)(a + (b - a) * t) << shift;
-  }
-  return out;
+// ---- the color picked in the settings, set once per frame on the render thread
+inline float liveHue = kDefaultHue;
+inline void setHue(float hue) { liveHue = hue; }
+inline uint32_t accent() { return hueColor(liveHue); }
+// darker (0) to full (1) accent
+inline uint32_t accentMix(float t) { return hueColor(liveHue, 0.56f + 0.20f * t); }
+// A surface color in the tone of the picked accent; brightness and saturation stay.
+inline uint32_t tint(uint32_t base) {
+  if (liveHue == kDefaultHue) return base;
+  const float cr = r(base), cg = g(base), cb = b(base);
+  const float hi = cr > cg ? (cr > cb ? cr : cb) : (cg > cb ? cg : cb);
+  const float lo = cr < cg ? (cr < cb ? cr : cb) : (cg < cb ? cg : cb);
+  return hsv(liveHue, hi > 0.f ? (hi - lo) / hi : 0.f, hi, base >> 24);
 }
 
 } // namespace grinch::theme

@@ -251,7 +251,7 @@ struct FakeLagB : Behavior {
     for (auto& p : crumbs_) {
       Vec2 sp;
       if (w2s(snap, p, sp)) {
-        if (has) dl.line(prev, sp, 0x66C131DAu, 1.5f);
+        if (has) dl.line(prev, sp, (theme::accent() & 0x00FFFFFFu) | 0x66000000u, 1.5f);
         prev = sp;
         has = true;
       } else has = false;

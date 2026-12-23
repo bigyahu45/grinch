@@ -214,9 +214,9 @@ uint32_t entityColor(const GameSnapshot& s, const EntityInfo& e, uint32_t enemyC
     Module* tm = client().mm().byId("teams");
     if (tm && tm->bval("teams-team-color")) return theme::YELLOW;
   }
-  if (e.teamColor != 0xFFFFFFFFu) return e.teamColor;
   if (enemyColorOverride) return enemyColorOverride;
-  return theme::ACCENT;
+  if (e.teamColor != 0xFFFFFFFFu) return e.teamColor;
+  return theme::accent();
 }
 
 // ---------------------------------------------------------------- targeting

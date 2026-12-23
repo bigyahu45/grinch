@@ -33,12 +33,9 @@ static ImFont* g_fKey = nullptr;
 float backdropAlpha() { return g_anim; }
 
 // ---------------------------------------------------------------- palette (0xAARRGGBB)
-static constexpr uint32_t kInk = theme::INK, kRail = theme::RAIL, kRaised = theme::RAISED, kLine = theme::LINE;
+static uint32_t kInk, kRail, kRaised, kLine, kHover, kHot, kOff; // tinted with the accent, see applyColors()
 static constexpr uint32_t kText = theme::TEXT, kDim = theme::TEXT_DIM, kFaint = theme::TEXT_FAINT;
-static constexpr uint32_t kHover = 0xFF212926;
-static constexpr uint32_t kHot = 0xFF323D38;
-static constexpr uint32_t kOff = 0xFF3A4540;
-static uint32_t kAccent = theme::ACCENT; // follows the hue setting (render())
+static uint32_t kAccent;
 
 static constexpr float kPad = 24.f, kRound = 6.f, kWinRound = 10.f, kSetRow = 36.f;
 
@@ -162,6 +159,24 @@ static int segments(const char* id, const std::vector<std::string>& labels, int 
 }
 
 // ---------------------------------------------------------------- theme
+static void applyColors() {
+  kAccent = theme::accent();
+  kInk = theme::tint(theme::INK); kRail = theme::tint(theme::RAIL); kRaised = theme::tint(theme::RAISED); kLine = theme::tint(theme::LINE);
+  kHover = theme::tint(0xFF212926); kHot = theme::tint(0xFF323D38); kOff = theme::tint(0xFF3A4540);
+  ImGuiStyle& st = ImGui::GetStyle();
+  auto set = [&](ImGuiCol i, uint32_t c) { st.Colors[i] = cv(c); };
+  set(ImGuiCol_Text, kText); set(ImGuiCol_TextDisabled, kFaint);
+  set(ImGuiCol_WindowBg, kInk); set(ImGuiCol_ChildBg, 0); set(ImGuiCol_PopupBg, kRail);
+  set(ImGuiCol_Border, kLine);
+  set(ImGuiCol_FrameBg, kRail); set(ImGuiCol_FrameBgHovered, kRail); set(ImGuiCol_FrameBgActive, kRail);
+  set(ImGuiCol_Button, kRaised); set(ImGuiCol_ButtonHovered, kHot); set(ImGuiCol_ButtonActive, kHot);
+  set(ImGuiCol_Header, kRaised); set(ImGuiCol_HeaderHovered, kRaised); set(ImGuiCol_HeaderActive, kHot);
+  set(ImGuiCol_Separator, kLine);
+  set(ImGuiCol_ScrollbarBg, 0); set(ImGuiCol_ScrollbarGrab, kOff);
+  set(ImGuiCol_ScrollbarGrabHovered, kFaint); set(ImGuiCol_ScrollbarGrabActive, kFaint);
+  set(ImGuiCol_NavHighlight, 0);
+}
+
 void applyTheme(float density) {
   using theme::FontWeight;
   g_fMain = theme::loadFont(FontWeight::Regular, 18.f, density); // the first font is the default: HUD text uses it
@@ -177,17 +192,7 @@ void applyTheme(float density) {
   st.WindowPadding = { 8.f, 8.f }; st.FramePadding = { 10.f, 5.f };
   st.ItemSpacing = { 8.f, 4.f }; st.ItemInnerSpacing = { 6.f, 4.f };
   st.ScrollbarSize = 7.f; st.GrabMinSize = 10.f;
-  auto set = [&](ImGuiCol i, uint32_t c) { st.Colors[i] = cv(c); };
-  set(ImGuiCol_Text, kText); set(ImGuiCol_TextDisabled, kFaint);
-  set(ImGuiCol_WindowBg, kInk); set(ImGuiCol_ChildBg, 0); set(ImGuiCol_PopupBg, kRail);
-  set(ImGuiCol_Border, kLine);
-  set(ImGuiCol_FrameBg, kRail); set(ImGuiCol_FrameBgHovered, kRail); set(ImGuiCol_FrameBgActive, kRail);
-  set(ImGuiCol_Button, kRaised); set(ImGuiCol_ButtonHovered, kHot); set(ImGuiCol_ButtonActive, kHot);
-  set(ImGuiCol_Header, kRaised); set(ImGuiCol_HeaderHovered, kRaised); set(ImGuiCol_HeaderActive, kHot);
-  set(ImGuiCol_Separator, kLine);
-  set(ImGuiCol_ScrollbarBg, 0); set(ImGuiCol_ScrollbarGrab, kOff);
-  set(ImGuiCol_ScrollbarGrabHovered, kFaint); set(ImGuiCol_ScrollbarGrabActive, kFaint);
-  set(ImGuiCol_NavHighlight, 0);
+  applyColors();
 }
 
 // ---------------------------------------------------------------- switch (draw only)
@@ -210,8 +215,8 @@ static float keyW(const std::string& label) { return std::max(26.f, textW(g_fKey
 
 static void drawKeycap(ImDrawList* dl, ImVec2 p, float w, const std::string& label, bool hot, bool lit) {
   const float h = 24.f, lift = 3.f;
-  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(lit ? mix(kAccent, kRail, 0.45f) : 0xFF0E1210), 5.f);
-  dl->AddRectFilled(p, { p.x + w, p.y + h - lift }, imc(lit ? kAccent : hot ? 0xFF46534D : 0xFF37433D), 5.f);
+  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(lit ? mix(kAccent, kRail, 0.45f) : theme::tint(0xFF0E1210)), 5.f);
+  dl->AddRectFilled(p, { p.x + w, p.y + h - lift }, imc(lit ? kAccent : theme::tint(hot ? 0xFF46534D : 0xFF37433D)), 5.f);
   text(dl, g_fKey, { p.x + (w - textW(g_fKey, label.c_str())) * 0.5f, midY(g_fKey, p.y, h - lift) }, lit ? kRail : kText, label.c_str());
 }
 
@@ -981,7 +986,8 @@ void render() {
   if (g_anim < 0.004f && !open) { g_anim = 0.f; g_layout = false; return; }
   if (g_anim > 0.996f && open) g_anim = 1.f;
 
-  if (Module* opts = client().mm().byId("options")) kAccent = theme::hueColor(opts->fval("options-gui-hue"));
+  client().applyThemeColor();
+  applyColors();
   client().hudEditing.store(open && g_layout);
 
   ImGui::PushStyleColor(ImGuiCol_CheckMark, cv(kAccent));

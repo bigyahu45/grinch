@@ -161,7 +161,7 @@ void Client::setModuleEnabled(Module* m, bool on) {
     }
   }
   m->setEnabled(on); // fires behavior onEnable/onDisable
-  notify(m->name + (on ? " enabled" : " disabled"), on ? theme::GREEN : 0xFF777777u, 2.f);
+  notify(m->name + (on ? " enabled" : " disabled"), on ? theme::accent() : 0xFF777777u, 2.f);
   scheduleSave();
 }
 
@@ -171,8 +171,13 @@ void Client::notify(const std::string& text, uint32_t color, float life) {
 }
 
 // ---------------------------------------------------------------- frame pipeline
+void Client::applyThemeColor() {
+  if (Module* o = mm_.byId("options")) theme::setHue(o->fval("options-gui-hue"));
+}
+
 void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
   if (!inited) return;
+  applyThemeColor();
 
   // fps (EMA over frame intervals)
   const uint64_t now = nowUs();

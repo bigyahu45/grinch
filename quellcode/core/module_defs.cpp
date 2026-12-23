@@ -397,7 +397,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Bool("options-fullbright","Fullbright",false, "Increase brightness to see in dark places"),
   Setting::Bool("options-axes-are-weapons","Axes are weapons",false, "Count axes as weapons"),
   Setting::Enum("options-graphics","Graphics",{"Fancy","Fast"}, 0, "Global client graphics setting, fast should result in higher FPS but less visual fidelity"),
-  Setting::Float("options-gui-hue","Hue",87.0f, 0.0f, 360.0f, 1.0f, 0, "Color of the menu and the HUD text"),
+  Setting::Float("options-gui-hue","Hue",87.0f, 0.0f, 360.0f, 1.0f, 0, "Color of the menu, the HUD and every module that uses the theme color"),
   Setting::Enum("options-menu-background","Background",{"Black","Blur","See Through"}, 1, "What is shown behind the menu"),
   Setting::Float("options-menu-blur","Blur Strength",6.0f, 1.0f, 20.0f, 1.0f, 0, "How strongly the game is blurred behind the menu")
   }));

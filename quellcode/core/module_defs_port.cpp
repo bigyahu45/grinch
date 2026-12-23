@@ -897,7 +897,7 @@ void register_port_modules(ModuleManager& mm) {
   add("player-esp", Setting::Bool("player-esp-targets-projectiles", "Targets: Projectiles", false, ""));
   add("player-esp", Setting::Bool("player-esp-targets-vehicles", "Targets: Vehicles", false, ""));
   add("player-esp", Setting::Bool("player-esp-targets-decorations", "Targets: Decorations", false, ""));
-  add("player-esp", Setting::Bool("player-esp-menu-color", "Menu Color", true, "Follows the menu accent color instead of a custom one."));
+  add("player-esp", Setting::Bool("player-esp-menu-color", "Menu Color", true, "Uses team colors and the menu's accent. Turn off to use Color and Gradient Color below."));
   add("player-esp", Setting::Color("player-esp-color", "Color", 0xFF00C8FFu, "Custom outline color."));
   add("player-esp", Setting::Float("player-esp-quality", "Quality", 3.0f, 1.0f, 6.0f, 1.0f, 0, "Raises outline shader quality. Default 3 balances smoothness and FPS; 6 is the safe sampling cap."));
   add("player-esp", Setting::Float("player-esp-radius", "Radius", 15.0f, 1.0f, 20.0f, 1.0f, 0, "Widens the outline glow (px)."));
@@ -988,7 +988,7 @@ void register_port_modules(ModuleManager& mm) {
   add("target-indicator", Setting::Enum("target-indicator-mode", "Mode", {"Ghost","Square"}, 0, "Draws the target effect as a ghost or a square."));
   // Trajectories:
   add("trajectories", Setting::Enum("trajectories-render", "Render", {"All","Crossbow","Bow","Bows","Pearl"}, 0, "Predicts all projectiles, or only crossbows, bows, or pearls."));
-  add("trajectories", Setting::Color("trajectories-color", "Color", 0xFF8376FCu, "Sets the color of the trajectory beam and impact rings."));
+  add("trajectories", Setting::Color("trajectories-color", "Impact Color", 0xFF8376FCu, "Sets the color of the marker where the shot hits a block."));
   // Triggerbot:
   add("triggerbot", Setting::Bool("triggerbot-targets-any", "Targets: Any", false, "Attacks players, crystals, or anything."));
   add("triggerbot", Setting::Bool("triggerbot-targets-players", "Targets: Players", true, ""));

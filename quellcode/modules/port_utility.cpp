@@ -572,7 +572,7 @@ struct EnemyFakerB : Behavior {
     Vec2 ts = dl.textSize(tag, sz);
     Vec2 p(s.windowW * 0.5f - ts.x * 0.5f, s.windowH - 96.f);
     dl.rectFilled(Vec2(p.x - 10.f, p.y - 5.f), Vec2(p.x + ts.x + 10.f, p.y + ts.y + 5.f), 0xB40F0F12u, 8.f);
-    dl.rectFilled(Vec2(p.x - 10.f, p.y + ts.y + 1.f), Vec2(p.x + ts.x + 10.f, p.y + ts.y + 4.f), theme::ACCENT, 2.f);
+    dl.rectFilled(Vec2(p.x - 10.f, p.y + ts.y + 1.f), Vec2(p.x + ts.x + 10.f, p.y + ts.y + 4.f), theme::accent(), 2.f);
     dl.text(p, tag, 0xFFE8E6E3u, sz);
   }
 };
@@ -661,7 +661,7 @@ struct FreecamB : Behavior {
     if (!m.enabled.load() || !m.bval("freecam-render-previous") || !s.inGame) return;
     Vec3 p = s.self.pos; // where your body actually is
     Box3 b{Vec3(p.x - 0.3f, p.y, p.z - 0.3f), Vec3(p.x + 0.3f, p.y + 1.8f, p.z + 0.3f)};
-    drawBox3D(dl, s, b, theme::ACCENT, 1.5f);
+    drawBox3D(dl, s, b, theme::accent(), 1.5f);
   }
 };
 REGISTER_BEHAVIOR(FreecamB, "freecam");

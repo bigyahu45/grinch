@@ -790,7 +790,7 @@ struct HitboxesB : Behavior {
       if (distTo(s, e) > dist) continue;
       // ignore-walls is inherent (interaction range is LOS-agnostic) and
       // skip-shielding concerns silent hits, not rendering — both draw the same box.
-      drawBox3D(dl, s, entBox(e, ex), entityColor(s, e, theme::ACCENT), 1.5f);
+      drawBox3D(dl, s, entBox(e, ex), entityColor(s, e, 0), 1.5f);
     }
   }
 };
