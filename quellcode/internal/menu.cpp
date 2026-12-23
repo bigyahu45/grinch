@@ -968,11 +968,12 @@ void render() {
   if (!loaded) { loaded = true; stateLoad(); }
   bool open = client().menuOpen.load();
   client().hudEditing.store(false);
-  // Esc goes back one step, unless a key bind, a text box or a popup is using it
-  if (open && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && g_captureTarget.empty() && !ImGui::IsAnyItemActive() &&
-      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-    if (g_layout) g_layout = false;
-    else { client().setMenuOpen(false); open = false; }
+  // Esc closes the menu from anywhere; only while a key is being assigned it clears that key
+  if (open && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && g_captureTarget.empty()) {
+    ImGui::ClearActiveID();
+    ImGui::ClosePopupsOverWindow(nullptr, false);
+    client().setMenuOpen(false);
+    open = false;
   }
   if (!open) g_captureTarget.clear();
   float dt = ImGui::GetIO().DeltaTime;

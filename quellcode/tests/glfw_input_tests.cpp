@@ -83,6 +83,41 @@ int main() {
   gKey(W(), client().menuKey, 0, gl::PRESS, 0);
   CHECK(!client().menuOpen.load());
 
+  gKey(W(), client().menuKey, 0, 0, 0);
+  CHECK(gameKeys == 1); // neither side sees half a key press
+
+  // chat, inventory or any other screen: the menu key and hotkeys belong to the game
+  client().screenOpen = true;
+  gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+  gKey(W(), client().menuKey, 0, 0, gl::MOD_SHIFT);
+  CHECK(!client().menuOpen.load() && gameKeys == 3);
+  client().screenOpen = false;
+
+  // Esc works every time, not every second time; the game never sees it; walking stops
+  auto frame = [&] { internal::inputNewFrame(); ImGui::NewFrame(); ImGui::EndFrame(); };
+  { unsigned char* px; int w, h; io.Fonts->GetTexDataAsRGBA32(&px, &w, &h); }
+  for (int i = 0; i < 8; i++) frame(); // drain what the checks above queued
+  for (int round = 0; round < 3; round++) {
+    gKey(W(), keys::K_D, 0, gl::PRESS, 0);
+    int before = gameKeys;
+    gKey(W(), client().menuKey, 0, gl::PRESS, 0);
+    CHECK(client().menuOpen.load());
+    gKey(W(), keys::K_D, 0, 0, gl::MOD_SHIFT);
+    CHECK(gameKeys == before + 1); // D was pressed in the game, so the game gets its release
+    gKey(W(), client().menuKey, 0, 0, gl::MOD_SHIFT);
+    for (int i = 0; i < 4; i++) frame();
+    CHECK(!io.KeyShift); // or the wheel would scroll sideways
+    gKey(W(), keys::K_ESCAPE, 0, gl::PRESS, 0);
+    internal::inputNewFrame(); ImGui::NewFrame();
+    CHECK(ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+    ImGui::EndFrame();
+    client().setMenuOpen(false);
+    gKey(W(), keys::K_ESCAPE, 0, gl::REPEAT, 0);
+    gKey(W(), keys::K_ESCAPE, 0, 0, 0);
+    for (int i = 0; i < 4; i++) frame();
+    CHECK(!ImGui::IsKeyDown(ImGuiKey_Escape) && gameKeys == before + 1);
+  }
+
   // the game re-registers its own key callback: refreshInput re-chains in front of it
   gKey = game2Key;
   internal::refreshInput(W());

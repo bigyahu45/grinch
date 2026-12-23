@@ -114,6 +114,9 @@ void Client::handleKey(int glfwKey, bool down, bool gameInput) {
   lastKey.store(glfwKey);   // bind-capture reads this even while the menu is open
   keySeq.fetch_add(1);
 
+  // While chat, an inventory or any other screen is open every key belongs to it.
+  if (screenOpen.load() && !menuOpen.load()) return;
+
   if (glfwKey == menuKey) {
     toggleMenu();
     return;
@@ -185,6 +188,12 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
   snap_.time = nowMs();
   snap_.fps = fps;
   if (snapProvider) snapProvider(snap_);
+
+  // a screen of the game always wins over the menu (death screen, server GUI, ...)
+  if (menuGatesGameplay.load()) {
+    screenOpen.store(snap_.inGame && snap_.onScreen);
+    if (screenOpen.load()) setMenuOpen(false);
+  }
 
   // menu open/close transitions
   bool menu = menuOpen.load();

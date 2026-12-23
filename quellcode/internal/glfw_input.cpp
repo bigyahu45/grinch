@@ -10,6 +10,7 @@
 #include "core/util.h"
 #include "imgui.h"
 #include <algorithm>
+#include <iterator>
 #include <vector>
 
 namespace grinch::internal {
@@ -46,6 +47,12 @@ Slot<glfw::MouseButtonFun> g_mouse;
 Slot<glfw::ScrollFun> g_scroll;
 Slot<glfw::CursorPosFun> g_cursor;
 bool g_installed = false;
+
+// Whoever got the press of a key or button also gets its repeats and its release. Otherwise a key
+// that opens or closes the menu stays "down" forever for one side: Esc would only work every
+// second time, and the player would keep walking behind the open menu.
+bool g_menuKey[512] = {};
+bool g_menuButton[8] = {};
 double g_lastFrameSec = 0.0;
 
 ImGuiKey toImGuiKey(int k) {
@@ -106,6 +113,17 @@ ImGuiKey toImGuiKey(int k) {
   }
 }
 
+// On X11 the modifier flags of an event describe the state *before* it, so the key itself decides.
+int fixMods(int key, bool down, int mods) {
+  using namespace grinch::keys;
+  int bit = 0;
+  if (key == K_LEFT_SHIFT || key == K_RIGHT_SHIFT) bit = MOD_SHIFT;
+  if (key == K_LEFT_CONTROL || key == K_RIGHT_CONTROL) bit = MOD_CONTROL;
+  if (key == K_LEFT_ALT || key == K_RIGHT_ALT) bit = MOD_ALT;
+  if (key == K_LEFT_SUPER || key == K_RIGHT_SUPER) bit = MOD_SUPER;
+  return down ? mods | bit : mods & ~bit;
+}
+
 void feedMods(ImGuiIO& io, int mods) {
   io.AddKeyEvent(ImGuiMod_Ctrl, (mods & MOD_CONTROL) != 0);
   io.AddKeyEvent(ImGuiMod_Shift, (mods & MOD_SHIFT) != 0);
@@ -126,11 +144,17 @@ void onKey(Window* w, int key, int scancode, int action, int mods) {
   if (g_installed && !g_key.nested() && acceptsInput()) {
     const bool down = action == PRESS || action == REPEAT;
     // track key state for modules + menu/hotkeys (fresh presses only reach Client)
-    if (key > 0) client().handleKey(key, down, !client().menuOpen.load());
-    if (client().menuOpen.load()) {
+    const bool wasOpen = client().menuOpen.load();
+    if (key > 0) client().handleKey(key, down, !wasOpen);
+    const bool known = key >= 0 && key < 512;
+    bool toMenu = wasOpen || client().menuOpen.load();
+    if (known && action == PRESS) g_menuKey[key] = toMenu;
+    else if (known) toMenu = g_menuKey[key];
+    if (known && !down) g_menuKey[key] = false;
+    if (toMenu) {
       // menu open == typing into ImGui (it's modal over the one game window)
       ImGuiIO& io = ImGui::GetIO();
-      feedMods(io, mods);
+      feedMods(io, fixMods(key, down, mods));
       ImGuiKey ik = toImGuiKey(key);
       if (ik != ImGuiKey_None) io.AddKeyEvent(ik, down);
       return; // swallowed
@@ -157,7 +181,11 @@ void onMouseButton(Window* w, int button, int action, int mods) {
         client().handleMouseButton(button, false);
       }
     }
-    if (client().menuOpen.load()) {
+    const bool known = button >= 0 && button < 8;
+    bool toMenu = client().menuOpen.load();
+    if (known && down) g_menuButton[button] = toMenu;
+    else if (known) { toMenu = g_menuButton[button]; g_menuButton[button] = false; }
+    if (toMenu) {
       ImGuiIO& io = ImGui::GetIO();
       feedMods(io, mods);
       feedMousePos(io, w);
@@ -237,6 +265,10 @@ void uninstallInput(void* window) {
   dlogf("input: world left, input released");
   client().setMenuOpen(false);
   // no release events will arrive any more: nothing may stay "held"
+  std::fill(std::begin(g_menuKey), std::end(g_menuKey), false);
+  std::fill(std::begin(g_menuButton), std::end(g_menuButton), false);
+  ImGui::GetIO().ClearInputKeys();
+  ImGui::GetIO().ClearInputMouse();
   for (int k = 1; k < 512; k++)
     if (client().keyDown(k)) client().handleKey(k, false, false);
   for (int b = 0; b < 3; b++)
