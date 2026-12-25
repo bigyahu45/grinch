@@ -18,7 +18,7 @@ using namespace grinch;
   static const bool s_reg_##cls = \
     grinch::Behavior::registerBehavior(id, [] { return std::unique_ptr<grinch::Behavior>(new cls()); })
 
-static const char* kClientVer = "1.0";
+static const char* kClientVer = GRINCH_VERSION; // set by CMake
 
 // Players visible to visual modules: not dead, not bot-filtered, invisible honored.
 static bool entityShown(const GameSnapshot& s, const EntityInfo& e, bool invisiblesOk) {
@@ -90,16 +90,27 @@ struct HudB : Behavior {
     for (auto& r : rows) r.w = dl.textSize(r.text, size).x;
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.w > b.w; });
 
+    // More rows than fit on the screen: the last one says how many are missing.
+    bool showLogo = m.bval("hud-logo"), showWm = m.bval("hud-watermark");
+    const float headH = (showLogo ? base * 1.4f + 4.f : 0.f) + (showWm ? base * 0.8f + 6.f : 0.f);
+    const float roomH = (float)snap.windowH - 20.f - headH;
+    const size_t fit = (size_t)std::max(1.f, roomH / (size + 4.f));
+    if (snap.windowH > 0 && rows.size() > fit) {
+      const size_t hidden = rows.size() - (fit - 1);
+      rows.resize(fit - 1);
+      std::string more = "+" + std::to_string(hidden) + " more";
+      rows.push_back({more, 0, dl.textSize(more, size).x});
+    }
+
     // ---- one block: logo, watermark, list. On the right half of the screen it lines up on the right.
     std::string logo = lowercase ? lower(branding::name) : branding::name;
     std::string wm = logo;
     if (m.bval("hud-show-version")) wm += std::string(" ") + kClientVer;
     if (m.bval("hud-fps-counter")) wm += " | " + std::to_string(client().fps) + " fps";
-    bool showLogo = m.bval("hud-logo"), showWm = m.bval("hud-watermark");
     float logoW = showLogo ? dl.textSize(logo, base * 1.4f).x : 0.f;
     float wmW = showWm ? dl.textSize(wm, base * 0.8f).x : 0.f;
-    float blockW = std::max({ logoW, wmW, rows.empty() ? 0.f : rows[0].w, 60.f }) + 8.f;
-    float blockH = (showLogo ? base * 1.4f + 4.f : 0.f) + (showWm ? base * 0.8f + 6.f : 0.f) + rows.size() * (size + 4.f);
+    float blockW = std::max({ logoW, wmW, rows.empty() ? 0.f : std::max(rows.front().w, rows.back().w), 60.f }) + 8.f;
+    float blockH = headH + rows.size() * (size + 4.f);
     Vec2 tl = hudbox::place(m, snap, blockW, std::max(blockH, 20.f), (float)snap.windowW - blockW - 8.f, 10.f);
     bool right = tl.x + blockW * 0.5f > snap.windowW * 0.5f;
     auto lineX = [&](float w) { return right ? tl.x + blockW - w - 4.f : tl.x + 4.f; };

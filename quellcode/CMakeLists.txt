@@ -10,7 +10,7 @@ if(CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_TRY_COMPILE_CONFIGURATION)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
 endif()
 project(GRINCH LANGUAGES C CXX)
-set(GRINCH_VERSION "0.14")
+set(GRINCH_VERSION "0.15")
 
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   message(FATAL_ERROR "This Grinch port targets Linux x86_64 (Omarchy / Arch Linux).")
@@ -49,6 +49,7 @@ add_library(grinch_core STATIC
   modules/port_visual.cpp
   modules/heart_math.cpp
   modules/overlays.cpp)
+set_source_files_properties(modules/visual.cpp PROPERTIES COMPILE_DEFINITIONS "GRINCH_VERSION=\"${GRINCH_VERSION}\"")
 target_sources(grinch_core PRIVATE modules/activity_analysis.cpp modules/activity_modules.cpp)
 target_include_directories(grinch_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_include_directories(grinch_core PUBLIC vendor) # nlohmann/json.hpp

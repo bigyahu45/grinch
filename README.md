@@ -5,13 +5,13 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.14-release.jar` – normal benutzen
-  - `grinch-0.14-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.15-release.jar` – normal benutzen
+  - `grinch-0.15-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 
-**Neueste Version: 0.14**
+**Neueste Version: 0.15**
 
-Diagnose: Die Mod schreibt `[Grinch 0.14] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.15] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -37,6 +37,8 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 0.13: Die Akzentfarbe gilt für Menü, HUD und alle Module mit Theme-Farbe. Farbfelder von Player ESP, Item ESP und Trajectories angeschlossen.
 
 0.14: Beim ersten Betreten einer Welt zeigt Grinch einmal an, welche Taste das Menü öffnet. Das Log nennt die Menütaste und sagt, wenn sie wegen eines offenen Fensters (z. B. Chat) ignoriert wurde. Einstellungen werden erst vollständig geschrieben und dann ausgetauscht; ein beschädigtes Profil bleibt als `<name>.cfg.broken` erhalten. `release.sh` ändert `jars/` nur noch, wenn Build und Tests durchlaufen.
+
+0.15: Das HUD zeigt die echte Version statt immer „1.0“. Die Modulliste endet am Bildschirmrand mit „+N more“.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.
