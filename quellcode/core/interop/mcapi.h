@@ -100,6 +100,7 @@ public:
 #endif
   void setReach(float blocks) override;
   void setNametagsVisible(bool visible) override;
+  void openChat() override;
   void setChatVisible(bool visible) override;
   void setRightClickDelay(int ticks) override;
   void setNoJumpDelay(int ticks) override;

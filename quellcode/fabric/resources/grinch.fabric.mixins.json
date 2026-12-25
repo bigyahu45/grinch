@@ -3,7 +3,7 @@
   "minVersion": "0.8.7",
   "package": "grinch.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["GrinchFlipFrameHook", "GrinchClientCloseHook", "GrinchCameraUpdateHook", "GrinchEntityHook", "GrinchBucketHook"],
+  "client": ["GrinchFlipFrameHook", "GrinchClientCloseHook", "GrinchCameraUpdateHook", "GrinchEntityHook", "GrinchBucketHook", "GrinchChatHook"],
   "injectors": {
     "defaultRequire": 1
   }

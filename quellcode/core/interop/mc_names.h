@@ -778,6 +778,8 @@ namespace Gui {
   constexpr const char* kClass = "net.minecraft.class_329";
   constexpr const char* m_getChat = "method_1743";
   constexpr const char* md_getChat = "()Lnet/minecraft/class_338;";
+  constexpr const char* m_getGuiTicks = "method_1738";
+  constexpr const char* md_getGuiTicks = "()I";
 }
 
 // net.minecraft.client.gui.screens.Screen

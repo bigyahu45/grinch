@@ -78,6 +78,18 @@ extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeBucketEm
   if (grinch::internal::acceptsInput()) grinch::bh::liquids::placed(x, y, z);
 }
 
+// The game is about to draw its chat (focused: the opened one). True: the Chat module draws it instead.
+extern "C" JNIEXPORT jboolean JNICALL Java_grinch_fabric_GrinchClient_nativeHideChat(
+    JNIEnv*, jclass, jboolean focused) {
+  if (!grinch::internal::acceptsInput()) return JNI_FALSE;
+  if (focused) {
+    grinch::client().gameChatMs.store(grinch::nowMs());
+    return JNI_FALSE;
+  }
+  const grinch::Module* chat = grinch::client().mm().byId("chat");
+  return chat && chat->enabled.load() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeNotify(
     JNIEnv* env, jclass, jstring message) {
   if (!message || !grinch::internal::acceptsInput()) return;

@@ -61,6 +61,7 @@ public:
   void toggleMenu() { menuOpen.store(!menuOpen.load()); }
   // Chat, inventory, pause menu, ... : the game has a screen of its own open (in-process mode).
   std::atomic<bool> screenOpen{false};
+  std::atomic<uint64_t> gameChatMs{0}; // when the game last drew its opened chat
   std::atomic<bool> hudEditing{false}; // the Quality of Life screen is up: HUD elements can be dragged
   std::atomic<bool> menuBackdropControl{false}; // this mode draws the menu's background itself (internal)
 

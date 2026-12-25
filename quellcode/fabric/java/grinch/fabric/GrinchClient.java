@@ -164,6 +164,10 @@ public final class GrinchClient implements ClientModInitializer {
         if (ready) nativeBucketEmptied(x, y, z);
     }
 
+    public static boolean hideChat(boolean focused) {
+        return ready && nativeHideChat(focused);
+    }
+
     public static boolean turnCamera(Object entity, double dx, double dy) {
         return ready && nativeTurnCamera(entity, dx, dy);
     }
@@ -230,5 +234,6 @@ public final class GrinchClient implements ClientModInitializer {
     private static native void nativeCameraUpdated(Object camera);
     private static native void nativeBucketEmptied(int x, int y, int z);
     private static native boolean nativeTurnCamera(Object entity, double dx, double dy);
+    private static native boolean nativeHideChat(boolean focused);
     private static native void nativeStop();
 }

@@ -768,37 +768,37 @@ REGISTER_BEHAVIOR(TargetIndicatorB, "target-indicator");
 // ================================================================ Chat
 namespace {
 struct ChatB : Behavior {
-  KeyEdge key_;
-  size_t seen_ = 0;
-  bool openPulse_ = false;
-  void onEnable(Module&) override { if (Game* g = client().game()) g->setChatVisible(false); }
-  void onDisable(Module&) override { if (Game* g = client().game()) g->setChatVisible(true); }
+  uint64_t keySeq_ = 0;
+  uint64_t seen_ = 0; // stamp of the newest line already announced
+  bool primed_ = false;
+  // The game's own closed chat is skipped while drawing (GrinchChatHook). Its "Chat: Hidden" option
+  // is no replacement: with it Minecraft refuses to open the chat, and it survives a crash. Older
+  // versions set it, so it is put back here.
+  void onEnable(Module&) override { if (Game* g = client().game()) g->setChatVisible(true); primed_ = false; }
 
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) return;
     // notify on new lines
-    if (m.bval("chat-notifications") && snap.chat.size() > seen_) {
-      for (size_t i = seen_; i < snap.chat.size(); i++)
-        if (!snap.chat[i].text.empty()) client().notify(snap.chat[i].text, theme::accent(), 4.f);
-    }
-    seen_ = snap.chat.size();
+    const uint64_t newest = snap.chat.empty() ? seen_ : snap.chat.back().stamp;
+    if (primed_ && m.bval("chat-notifications"))
+      for (const ChatLine& line : snap.chat)
+        if (line.stamp > seen_ && !line.text.empty()) client().notify(line.text, theme::accent(), 4.f);
+    seen_ = newest;
 
-    // chat key pulses the vanilla chat mapping (opens the input)
+    // an extra key for the chat; the game's own chat key keeps working by itself
+    // (counted presses: a short tap can start and end between two frames)
     int k = m.kval("chat-key");
-    if (!k) k = keys::K_T;
-    if (key_.pressed(k) && !snap.onScreen) {
-      game.setKey(keys::K_T, true);
-      openPulse_ = true;
-    }
-    if (openPulse_ && !client().keyDown(k)) { // release after the game registers it
-      game.setKey(keys::K_T, false);
-      openPulse_ = false;
-    }
+    const uint64_t seq = client().keySeq.load();
+    const bool tapped = primed_ && seq != keySeq_ && client().lastKey.load() == k;
+    keySeq_ = seq;
+    primed_ = true;
+    if (k && tapped && !snap.onScreen && !client().menuOpen.load()) game.openChat();
   }
 
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load()) return;
     if (!snap.inGame) return;
+    if (nowMs() - client().gameChatMs.load() < 100) return; // the opened chat shows the lines itself
     float scale = m.fval("chat-scale");
     float tsize = 15.f * m.fval("chat-text-size") * scale;
     float lh = tsize + 3.f;
@@ -808,8 +808,8 @@ struct ChatB : Behavior {
     int n = std::min((int)snap.chat.size(), 12);
     float y = (float)snap.windowH - 40.f - lh;
     for (int i = 0; i < n; i++) {
-      const ChatLine& line = snap.chat[snap.chat.size() - n + i];
-      float age = (float)(now - line.addedTime) / 1000.f;
+      const ChatLine& line = snap.chat[snap.chat.size() - 1 - i]; // the newest line at the bottom
+      float age = now > line.addedTime ? (float)(now - line.addedTime) / 1000.f : 0.f;
       float alpha = age > 8.f ? std::max(0.f, 1.f - (age - 8.f) / 2.f) : 1.f;
       if (alpha <= 0.f) continue;
       Vec2 ts = dl.textSize(line.text, tsize);

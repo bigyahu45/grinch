@@ -476,7 +476,7 @@ void ExternalGame::decodeSnapshot(const uint8_t* body, size_t len) {
     s.chat.reserve(std::min<size_t>(cn, 64));
     for (uint16_t i = 0; i < cn && r.ok; i++) {
       ChatLine cl;
-      cl.addedTime = (uint64_t)r.i64();
+      cl.addedTime = cl.stamp = (uint64_t)r.i64();
       cl.text = r.utf();
       s.chat.push_back(std::move(cl));
     }

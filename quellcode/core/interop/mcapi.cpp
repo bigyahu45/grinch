@@ -111,7 +111,7 @@ DECL_M(Ms, getPlayerList); DECL_M(Ms, getConnection);
 DECL_M(Trm, setTickRate); DECL_M(Trm, tickrate);
 DECL_M(Amap, getInstance); DECL_M(Ainst, setBaseValue); DECL_M(Ainst, getBaseValue); DECL_M(Ainst, getValue);
 DECL_M(Cc, clearMessages);
-DECL_M(Gui, getChat);
+DECL_M(Gui, getChat); DECL_M(Gui, getGuiTicks);
 DECL_M(Scr, onClose);
 DECL_M(Acm, getSlot);
 DECL_M(Slot, hasItem); DECL_M(Slot, getItem);
@@ -369,7 +369,7 @@ bool init() {
   BIND_M(Trm, setTickRate); BIND_M(Trm, tickrate);
   BIND_M(Amap, getInstance); BIND_M(Ainst, setBaseValue); BIND_M(Ainst, getBaseValue); BIND_M(Ainst, getValue);
   BIND_M(Cc, clearMessages);
-  BIND_M(Gui, getChat);
+  BIND_M(Gui, getChat); BIND_M(Gui, getGuiTicks);
   BIND_M(Scr, onClose);
   BIND_M(Acm, getSlot);
   BIND_M(Slot, hasItem); BIND_M(Slot, getItem);
@@ -1164,18 +1164,22 @@ void buildSnapshot(GameSnapshot& snap) {
   if (tabConn) e->DeleteLocalRef(tabConn);
   pruneHandles();
 
-  // ---- chat (last 64 lines)
+  // ---- chat (last 64 lines, oldest first; the game keeps the newest at index 0)
   jobject gui = e->GetObjectField(m, F_Mc_gui);
   jobject chat = gui ? callObj(gui, M_Gui_getChat) : nullptr;
   if (chat) {
     jobject all = e->GetObjectField(chat, F_Cc_allMessages);
     if (all) {
       int n = listSize(all); clearEx();
-      for (int i = std::max(0, n - 64); i < n; i++) {
+      const int64_t guiTicks = callInt(gui, M_Gui_getGuiTicks);
+      const uint64_t chatNow = nowMs();
+      for (int i = std::min(n, 64) - 1; i >= 0; i--) {
         jobject gm = listGet(all, i); clearEx();
         if (!gm) continue;
         ChatLine cl;
-        cl.addedTime = (uint64_t)(uint32_t)getInt(gm, F_Gm2_addedTime);
+        const int64_t tick = getInt(gm, F_Gm2_addedTime);
+        cl.stamp = (uint64_t)tick;
+        cl.addedTime = chatNow - (uint64_t)(std::max<int64_t>(0, guiTicks - tick) * 50); // 20 ticks a second
         jobject content = e->GetObjectField(gm, F_Gm2_content);
         if (content) {
           jstring s = (jstring)e->CallObjectMethod(content, M_Cmp_getString, (jint)256); // getString(int maxLength)
@@ -2126,6 +2130,30 @@ void InternalGame::setNametagsVisible(bool visible) {
   e->DeleteLocalRef(sb);
 }
 
+void InternalGame::openChat() {
+  // Minecraft.openChatScreen(ChatComponent.ChatMethod.MESSAGE)
+  JNIEnv* e = jvm::env;
+  jobject m = mc::mc();
+  if (!m) return;
+  static jmethodID open = nullptr;
+  static jobject message = nullptr;
+  if (!open) {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    jclass type = jvm::classGlobal("net.minecraft.class_338$class_11732");
+    jfieldID f = type ? e->GetStaticFieldID(type, "field_62004", "Lnet/minecraft/class_338$class_11732;") : nullptr;
+    jobject value = f ? e->GetStaticObjectField(type, f) : nullptr;
+    jclass game = e->GetObjectClass(m);
+    jmethodID id = value ? e->GetMethodID(game, "method_29041", "(Lnet/minecraft/class_338$class_11732;)V") : nullptr;
+    if (e->ExceptionCheck()) e->ExceptionClear();
+    if (!id) { dlogf("chat: this game has no known way to open the chat"); return; }
+    message = e->NewGlobalRef(value);
+    open = id;
+  }
+  e->CallVoidMethod(m, open, message);
+  if (e->ExceptionCheck()) e->ExceptionClear();
+}
 void InternalGame::setChatVisible(bool visible) {
   JNIEnv* e = jvm::env;
   jobject opt = mc::options();

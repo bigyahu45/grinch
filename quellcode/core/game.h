@@ -111,7 +111,8 @@ struct PlayerInfo {
 
 struct ChatLine {
   std::string text;
-  uint64_t addedTime = 0;
+  uint64_t addedTime = 0; // on the nowMs() clock
+  uint64_t stamp = 0;     // the game's own time of the line; never decreases from line to line
 };
 
 struct GameSnapshot {
@@ -225,6 +226,7 @@ public:
   virtual bool setFreecam(bool on, float speed = 0.f, float vertical = 0.f, bool freezeBody = true) { return false; }
   virtual void setReach(float blocks) {}                        // Reach: entity_interaction_range base
   virtual void setNametagsVisible(bool visible) {}             // Name Tags: hide vanilla tags
+  virtual void openChat() {}                                   // the empty chat input
   virtual void setChatVisible(bool visible) {}                 // Chat: hide vanilla chat
   virtual void setRightClickDelay(int ticks) {}                // Fast Place: rightClickDelay field
   virtual void setNoJumpDelay(int ticks) {}                    // Options: no-jump-delay (noJumpDelay field)
