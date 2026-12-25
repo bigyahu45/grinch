@@ -7,7 +7,7 @@ version="$(sed -n 's/^set(GRINCH_VERSION "\(.*\)")$/\1/p' "$src/CMakeLists.txt")
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 echo "Baue Grinch $version in $work"
-skip='^activity_ui_config$'
+skip=''
 
 build() {
   cmake -S "$src" -B "$work/$1" -G Ninja -DCMAKE_BUILD_TYPE="$2" >/dev/null

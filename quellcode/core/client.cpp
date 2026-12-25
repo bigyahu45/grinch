@@ -152,6 +152,10 @@ bool Client::handleMouseButton(int button, bool down) {
 // ---------------------------------------------------------------- module control
 void Client::setModuleEnabled(Module* m, bool on) {
   if (!m || m->enabled.load() == on) return;
+  if (on && !worldModulesAvailable_ && m->id != "hud") {
+    notify(m->name + " is not available here");
+    return;
+  }
   if (inited && std::this_thread::get_id() != renderThreadId) {
     // called from the menu thread -> run on the render thread so behaviors see valid JNI state
     std::string id = m->id;
@@ -192,7 +196,7 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
   // snapshot (mode-provided builder)
   snap_.time = nowMs();
   snap_.fps = fps;
-  if (snapProvider) snapProvider(snap_);
+  if (snapProvider && worldModulesAvailable_) snapProvider(snap_);
 
   // a screen of the game always wins over the menu (death screen, server GUI, ...)
   if (menuGatesGameplay.load()) {
@@ -216,6 +220,15 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
   if (saveDirty && t >= saveAtMs) {
     saveDirty = false;
     saveConfig(currentConfig);
+  }
+
+  // World modules locked: only the cosmetic HUD draws, nothing reads or touches the world.
+  if (!worldModulesAvailable_) {
+    std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
+    Module* hud = mm_.byId("hud");
+    if (hud && hud->behavior) hud->behavior->draw2D(*hud, snap_, dl);
+    bh::drawNotifications(snap_, dl, 1.f);
+    return;
   }
 
   // ---- behaviors ----
