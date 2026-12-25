@@ -299,7 +299,11 @@ bool Client::loadConfig(const std::string& name) {
   try {
     j = nlohmann::json::parse(data);
   } catch (...) {
-    dlogf("config '%s' parse failed", name.c_str());
+    // keep the file: the next save would replace it with the defaults
+    const fs::path file = configsDir() / (safeName(name) + ".cfg");
+    std::error_code ec;
+    fs::copy_file(file, file.string() + ".broken", fs::copy_options::overwrite_existing, ec);
+    dlogf("config '%s' is damaged, kept as %s.cfg.broken", name.c_str(), safeName(name).c_str());
     return false;
   }
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);

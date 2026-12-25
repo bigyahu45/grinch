@@ -30,6 +30,6 @@ ohne sie wird gegen Compile-Stubs aus `fabric/stubs` gebaut (nicht im JAR enthal
 - Native Bibliothek: `libgrinch-fabric-native.so` (im JAR unter `native/linux-x86_64/`).
 
 ## Bekannte Grenzen
-- Nicht im echten Spiel getestet (nur Unit-/Fake-GLFW-/JVM-Ladetests). Nur x86_64.
+- Im echten Spiel nur im Einzelspieler mit Software-Rendering (Xvfb) getestet, nicht mit echter Grafikkarte und nicht auf Servern. Nur x86_64.
 - `activity_ui_config` (ctest) schlägt auch unabhängig vom Port fehl: die Sperre für Welt-Module liegt nur im Menü, nicht im Client-Kern.
 - Native Wayland-GLFW wird nicht gesondert behandelt; Standard ist XWayland.

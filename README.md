@@ -5,17 +5,17 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.13-release.jar` – normal benutzen
-  - `grinch-0.13-debug.jar` – mit Debug-Symbolen
-  - `grinch-0.12-*.jar` – ältere Version
+  - `grinch-0.14-release.jar` – normal benutzen
+  - `grinch-0.14-debug.jar` – mit Debug-Symbolen
+  - alle anderen – ältere Versionen
 
-**Neueste Version: 0.13**
+**Neueste Version: 0.14**
 
-Diagnose: Die Mod schreibt `[Grinch 0.13] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.14] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
-Status: gebaut und per Unit-/Fake-GLFW-/JVM-Ladetest geprüft, nicht im echten Minecraft getestet.
+Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätzlich im echten Minecraft 1.21.11 im Einzelspieler getestet (Software-Rendering, XWayland-Weg): Menü öffnen und schließen, Chat, Welt verlassen und neu betreten.
 
 0.3: Statusmeldungen in `latest.log` (`[Grinch 0.3]`), Mod-Version korrigiert (0.3.0).
 0.4: Render-Hook am Anfang von `flipFrame` (statt am glfwSwapBuffers-Aufruf) plus Ersatz-Hook über die Fabric-HUD-API, falls der Mixin nicht greift.
@@ -35,6 +35,8 @@ Status: gebaut und per Unit-/Fake-GLFW-/JVM-Ladetest geprüft, nicht im echten M
 0.12: Auto Drain erkennt eigenes Wasser und eigene Lava (Einstellung „Own Liquid“) und zielt nur noch auf Quellblöcke.
 
 0.13: Die Akzentfarbe gilt für Menü, HUD und alle Module mit Theme-Farbe. Farbfelder von Player ESP, Item ESP und Trajectories angeschlossen.
+
+0.14: Beim ersten Betreten einer Welt zeigt Grinch einmal an, welche Taste das Menü öffnet. Das Log nennt die Menütaste und sagt, wenn sie wegen eines offenen Fensters (z. B. Chat) ignoriert wurde. Einstellungen werden erst vollständig geschrieben und dann ausgetauscht; ein beschädigtes Profil bleibt als `<name>.cfg.broken` erhalten. `release.sh` ändert `jars/` nur noch, wenn Build und Tests durchlaufen.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

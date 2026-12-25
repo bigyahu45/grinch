@@ -140,7 +140,8 @@ void feedMousePos(ImGuiIO& io, Window* w) {
 void onKey(Window* w, int key, int scancode, int action, int mods) {
   static int seen = 0;
   if (seen < 3) { ++seen; dlogf("input: key callback #%d key=%d action=%d accepts=%d", seen, key, action, (int)acceptsInput()); }
-  if (key == client().menuKey && action == PRESS) dlogf("input: menu key pressed (accepts=%d open=%d)", (int)acceptsInput(), (int)client().menuOpen.load());
+  if (key == client().menuKey && action == PRESS) dlogf("input: menu key %s pressed (accepts=%d open=%d)%s", keys::name(key).c_str(), (int)acceptsInput(),
+    (int)client().menuOpen.load(), client().screenOpen.load() && !client().menuOpen.load() ? ", ignored: a game screen is open" : "");
   if (g_installed && !g_key.nested() && acceptsInput()) {
     const bool down = action == PRESS || action == REPEAT;
     // track key state for modules + menu/hotkeys (fresh presses only reach Client)
@@ -253,7 +254,13 @@ bool initInputPlatform(void* window) {
 
 bool installInput(void* window) {
   if (!window || !api.setKeyCallback) return false;
-  if (!g_installed) dlogf("input: world joined, input hooked");
+  if (!g_installed) {
+    const std::string key = keys::name(client().menuKey);
+    dlogf("input: world joined, input hooked, menu key is %s (%d)", key.c_str(), client().menuKey);
+    static bool told = false; // once per session
+    if (!told) client().notify("Grinch menu: press " + key, theme::accent(), 6.f);
+    told = true;
+  }
   g_installed = true;
   refreshInput(window);
   return true;

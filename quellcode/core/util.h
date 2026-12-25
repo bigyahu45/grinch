@@ -152,12 +152,18 @@ inline std::string readFile(const fs::path& p) {
   return ss.str();
 }
 inline bool writeFile(const fs::path& p, std::string_view data) {
+  // Written next to the target and renamed over it: a crash or a full disk never leaves half a file.
   std::error_code ec; fs::create_directories(p.parent_path(), ec);
-  FILE* f = std::fopen(p.string().c_str(), "wb");
+  const fs::path target = fs::is_symlink(p, ec) ? fs::weakly_canonical(p, ec) : p;
+  const fs::path tmp = target.string() + ".tmp";
+  FILE* f = std::fopen(tmp.c_str(), "wb");
   if (!f) return false;
-  fwrite(data.data(), 1, data.size(), f);
-  fclose(f);
-  return true;
+  bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+  ok = fflush(f) == 0 && ok;
+  ok = fclose(f) == 0 && ok;
+  if (ok) { fs::rename(tmp, target, ec); ok = !ec; }
+  if (!ok) fs::remove(tmp, ec);
+  return ok;
 }
 
 } // namespace grinch
