@@ -663,8 +663,8 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("predict-double-hand-sensitivity", "Sensitivity", 1.0f, 0.5f, 1.5f, 0.05f, 2, "Scales how eagerly threats trigger a double hand (x)."),
   }));
   mm.add(Module("render-optimizer", "Render Optimizer", "Removes certain visuals from your screen", Category::Visual, Behavior::create("render-optimizer"), {
-  Setting::Bool("render-optimizer-hurt-cam", "Hurt Cam", false, "Removes the hurt-cam shake on damage."),
-  Setting::Bool("render-optimizer-fire", "Fire", false, "Removes the fire overlay while burning."),
+  Setting::Bool("render-optimizer-hurt-cam", "Hurt Cam", true, "Removes the hurt-cam shake on damage."),
+  Setting::Bool("render-optimizer-fire", "Fire", true, "Removes the fire overlay while burning."),
   Setting::Bool("render-optimizer-particles", "Particles", false, "Removes all particles."),
   Setting::Bool("render-optimizer-background-tint", "Background Tint", false, "Removes the dark tint behind GUI screens."),
   Setting::Bool("render-optimizer-full-bright", "Full Bright", false, "Lights every block fully, no torches needed."),

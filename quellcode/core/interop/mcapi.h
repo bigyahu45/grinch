@@ -97,6 +97,8 @@ public:
 #ifdef GRINCH_FABRIC_STARTUP
   void updateFreecamCamera(jobject camera);
   bool turnFreecam(jobject entity, double dx, double dy);
+  bool setFreelook(bool on, float distance, bool clip, bool thirdPerson, bool restrictPitch) override;
+  std::vector<std::string> onlinePlayers() override;
 #endif
   void setReach(float blocks) override;
   void setNametagsVisible(bool visible) override;
@@ -159,6 +161,10 @@ private:
   jobject fcCam_ = nullptr; // desktop mode's stand-in camera entity
   jobject fcPlayer_ = nullptr, fcLevel_ = nullptr, fcInput_ = nullptr, fcPerspective_ = nullptr;
   float fcYaw_ = 0, fcPitch_ = 0;
+  void updateFreelookCamera(jobject camera);
+  jobject flPlayer_ = nullptr, flPerspective_ = nullptr;
+  float flYaw_ = 0, flPitch_ = 0, flDistance_ = 1;
+  bool flClip_ = false, flThird_ = true, flRestrict_ = true;
   double fcX_ = 0, fcY_ = 0, fcZ_ = 0;
   uint64_t fcLastUs_ = 0;
 };

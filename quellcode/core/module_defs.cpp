@@ -208,13 +208,13 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Float("duel-info-scale","Scale",1.0f, 0.6f, 2.0f, 0.05f, 2, "Size of the panel")
   }));
   mm.add(Module("freelook", "Freelook", "", Category::Visual, Behavior::create("freelook"), {
-  Setting::Key("freelook-key","Key",0, "Hold this key to freely look around"),
+  Setting::Key("freelook-key","Key",342, "Hold this key to freely look around"),
   Setting::Float("freelook-distance","Distance",1.0f, 0.5f, 2.0f, 0.1f, 1, "Distance multiplier for free-looking"),
   Setting::Bool("freelook-view-clip","View clip",false, "Clips through blocks while free-looking"),
   Setting::Bool("freelook-restrict-pitch","Restrict pitch",true, "Prevent your screen going upside down while free-looking")
   }));
   mm.add(Module("target-indicator", "Target Indicator", "", Category::Visual, Behavior::create("target-indicator"), {
-  Setting::Bool("target-indicator-show-indicator","Show indicator",false, "Render an indicator at the current target"),
+  Setting::Bool("target-indicator-show-indicator","Show indicator",true, "Render an indicator at the current target"),
   Setting::Enum("target-indicator-type","Type",{"Ring","Circle"}, 0, "Type of indicator to render"),
   Setting::Bool("target-indicator-override-visual-colors","Override visual colors",false, "Override the color of other visual modules when they are the target")
   }));
@@ -293,7 +293,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Bool("timer-require-fall","Require fall",false, "Only apply timer while falling"),
   Setting::Bool("timer-require-damage","Require damage",false, "Only apply timer when you get damaged"),
   Setting::Bool("timer-require-lag","Require lag",false, "Only apply timer while lagging with Fake Lag"),
-  Setting::Float("timer-speed","Speed",1.0f, 0.1f, 5.0f, 0.01f, 2, "Speed to set the game speed to")
+  Setting::Float("timer-speed","Speed",1.2f, 0.1f, 5.0f, 0.01f, 2, "Speed to set the game speed to")
   }));
   mm.add(Module("fake-lag", "Fake Lag", "", Category::Movement, Behavior::create("fake-lag"), {
   Setting::Key("fake-lag-lag-key","Lag key",0, "Blocks packets while key is pressed, proximity and anti-combo modes & static delay ignores this"),
@@ -351,8 +351,8 @@ void register_builtin_modules(ModuleManager& mm) {
   mm.add(Module("auto-item", "Auto Item", "", Category::Utility, Behavior::create("auto-item"), {
   Setting::Bool("auto-item-require-sneak","Require sneak",false, "Only switch tools while sneaking"),
   Setting::Float("auto-item-delay","Delay",0.0f, 0.0f, 10.0f, 1.0f, 0, "Delay (in ticks) after starting to break a block before switching to the right tool"),
-  Setting::Bool("auto-item-auto-tool","Auto tool",false, "Automatically select the best tool when breaking blocks"),
-  Setting::Bool("auto-item-auto-sword","Auto sword",false, "Automatically select the best sword when attacking entities"),
+  Setting::Bool("auto-item-auto-tool","Auto tool",true, "Automatically select the best tool when breaking blocks"),
+  Setting::Bool("auto-item-auto-sword","Auto sword",true, "Automatically select the best sword when attacking entities"),
   Setting::Bool("auto-item-auto-axe","Auto axe",false, "Automatically switch to your axe if your opponent is blocking"),
   Setting::Bool("auto-item-auto-lava","Auto lava",false, "Automatically place lava on players if holding a lava bucket"),
   Setting::Bool("auto-item-auto-water","Auto water",false, "Automatically places water below you when you are on fire"),
@@ -371,7 +371,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Bool("fast-break-tools-only","Tools only",false, "Only apply fast break while using tools"),
   Setting::Bool("fast-break-instant","Instant",false, "Instantly break blocks"),
   Setting::Bool("fast-break-ignore-beds","Ignore beds",false, "Don't increase the speed for breaking beds"),
-  Setting::Float("fast-break-multiplier","Multiplier",1.0f, 1.0f, 2.0f, 0.01f, 2, "Multiplier to apply to the block breaking speed, recommend low values for less detectability")
+  Setting::Float("fast-break-multiplier","Multiplier",1.3f, 1.0f, 2.0f, 0.01f, 2, "Multiplier to apply to the block breaking speed, recommend low values for less detectability")
   }));
   mm.add(Module("refill", "Refill", "", Category::Utility, Behavior::create("refill"), {
   Setting::Key("refill-refill-key","Refill key",0, "Bind to trigger refill"),
@@ -379,14 +379,14 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Float("refill-speed","Speed",0.0f, 0.0f, 10.0f, 1.0f, 0, "Speed of the refill"),
   Setting::Bool("refill-real-inputs","Real inputs",false, "Use real mouse and keyboard inputs to refill"),
   Setting::Bool("refill-clear-hotbar","Clear hotbar",false, "Move empty bowls into your inventory when refilling"),
-  Setting::Bool("refill-auto-refill","Auto refill",false, "Automatically refill soups or potions when your hotbar gets low")
+  Setting::Bool("refill-auto-refill","Auto refill",true, "Automatically refill soups or potions when your hotbar gets low")
   }));
   mm.add(Module("auto-totem", "Auto Totem", "", Category::Utility, Behavior::create("auto-totem"), {
   Setting::Bool("auto-totem-switch-back","Switch back",false, "Automatically switch back to your original item once health is recovered"),
   Setting::Float("auto-totem-delay","Delay",78.0f, 0.0f, 500.0f, 1.0f, 0, "Delay (ms) between opening your inventory and equipping a totem")
   }));
   mm.add(Module("friends", "Friends", "", Category::Options, Behavior::create("friends"), {
-  Setting::Bool("friends-middle-click-friends","Middle click friends",false, "Middle-clicking players will add them as friends"),
+  Setting::Bool("friends-middle-click-friends","Middle click friends",true, "Middle-clicking players will add them as friends"),
   Setting::Bool("friends-friend-color","Friend color",true, "Primary color used to identify friends"),
   Setting::Bool("friends-ignore-friends-for-visuals","Ignore friends for visuals",false, "Ignore friends for visual modules")
   }));
@@ -402,7 +402,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Float("options-menu-blur","Blur Strength",6.0f, 1.0f, 20.0f, 1.0f, 0, "How strongly the game is blurred behind the menu")
   }));
   mm.add(Module("teams", "Teams", "", Category::Options, Behavior::create("teams"), {
-  Setting::Enum("teams-team-mode","Team mode",{"Disabled","Color","Server"}, 0, "How to detect teammates, color is recommended on most servers"),
+  Setting::Enum("teams-team-mode","Team mode",{"Disabled","Color","Server"}, 1, "How to detect teammates, color is recommended on most servers"),
   Setting::Bool("teams-team-color","Team color",false, "Primary color used to identify teams"),
   Setting::Bool("teams-ignore-teams-for-visuals","Ignore teams for visuals",false, "Ignore teammates for visual modules")
   }));

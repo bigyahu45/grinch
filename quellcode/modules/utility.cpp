@@ -323,7 +323,7 @@ struct AutoSoupB : Behavior {
   enum class St { Idle, Fetch, Switch, Eat, Drop, Restore } st_ = St::Idle;
   KeyEdge key_;
   int prevSlot_ = -1;
-  uint64_t t_ = 0;
+  uint64_t t_ = 0, retryAt_ = 0;
   float healthAt_ = 0;
   bool sawUsing_ = false;
   bool isSoup(const ItemStackInfo& s) { return !s.empty && (contains(s.itemName, "stew") || contains(s.itemName, "soup")); }
@@ -337,7 +337,7 @@ struct AutoSoupB : Behavior {
       bool want = m.enumVal("auto-soup-mode") == "Automatic"
                     ? snap.self.health + snap.self.absorption <= m.fval("auto-soup-min-health")
                     : (m.kval("auto-soup-key") != 0 && key_.pressed(m.kval("auto-soup-key")));
-      if (!want) return;
+      if (!want || nowMs() < retryAt_) return;
       int slot = findHotbar(snap.self, "stew");
       if (slot < 0) slot = findHotbar(snap.self, "soup");
       if (slot >= 0) {
@@ -374,6 +374,13 @@ struct AutoSoupB : Behavior {
         return;
       case St::Eat: {
         if (snap.self.usingItem) sawUsing_ = true;
+        if (!sawUsing_ && now + 2200 >= t_ && isSoup(snap.self.hotbar[snap.self.hotbarIndex])) {
+          // full hunger bar and no soup server: it cannot be eaten now, keep it
+          game.setKey(keys::K_MOUSE_RIGHT, false);
+          retryAt_ = now + 2000;
+          st_ = St::Restore;
+          return;
+        }
         bool healed = snap.self.health + snap.self.absorption > healthAt_ + 0.5f;
         if ((sawUsing_ && !snap.self.usingItem) || healed || now >= t_) {
           game.setKey(keys::K_MOUSE_RIGHT, false);
@@ -384,7 +391,7 @@ struct AutoSoupB : Behavior {
       }
       case St::Drop:
         if (now < t_) return;
-        if (m.bval("auto-soup-drop-bowls")) game.dropHeld(false); // the empty bowl
+        if (m.bval("auto-soup-drop-bowls") && isId(snap.self.heldName, "bowl")) game.dropHeld(false); // the empty bowl
         st_ = St::Restore;
         return;
       case St::Restore:
@@ -607,8 +614,7 @@ struct AutoItemB : Behavior {
     if (toolOn) {
       int stage = game.destroyStage();
       bool mining = client().mouseDown(0) || stage >= 0;
-      Vec3 look = mcLookDir(snap.self.yaw, snap.self.pitch);
-      std::string bn = game.blockNameAt(snap.self.eye + look * 4.f);
+      std::string bn = mining ? lookedAtBlock(game, snap) : std::string();
       const char* needle = (mining && !bn.empty()) ? toolFor(bn) : nullptr;
       int best = needle ? bestTool(snap.self, needle) : -1;
       if (best >= 0 && best != snap.self.hotbarIndex) {
@@ -763,8 +769,7 @@ struct FastBreakB : Behavior {
     if (stage < 0) return;
 
     if (m.bval("fast-break-ignore-beds")) {
-      Vec3 look = mcLookDir(snap.self.yaw, snap.self.pitch);
-      std::string bn = game.blockNameAt(snap.self.eye + look * 4.5f);
+      std::string bn = lookedAtBlock(game, snap);
       for (auto& b : kBedBlocks) if (bn == b) return;
     }
     if (m.bval("fast-break-instant")) { game.finishDestroy(); return; }

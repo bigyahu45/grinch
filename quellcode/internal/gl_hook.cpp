@@ -6,6 +6,7 @@
 //   -> mc::frameEnd -> backdrop blur -> ImGui render.
 #include "internal/internal.h"
 #include "internal/blur.h"
+#include "internal/trace.h"
 #include "internal/glfw_api.h"
 #include "core/client.h"
 #include "core/interop/mcapi.h"
@@ -25,8 +26,12 @@ bool g_ready = false;
 void* g_window = nullptr;
 
 InternalGame& gameAdapter() {
+#ifdef GRINCH_TRACE
+  return trace::game();
+#else
   static InternalGame game;
   return game;
+#endif
 }
 
 static int g_tries = 0;
@@ -176,6 +181,10 @@ PresentStatus presentFrame() {
   ImGui::NewFrame();
   menu::render();
   DrawList dl = makeDrawList();
+#ifdef GRINCH_TRACE
+  trace::step();
+  trace::countDraws(dl);
+#endif
   ImVec2 display = ImGui::GetIO().DisplaySize;
   client().frame(dl, static_cast<int>(display.x), static_cast<int>(display.y));
   ImGui::Render();

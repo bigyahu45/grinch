@@ -77,6 +77,10 @@ add_library(grinch_fabric_native SHARED
   ${CMAKE_SOURCE_DIR}/internal/menu.cpp
   ${CMAKE_SOURCE_DIR}/internal/blur.cpp)
 target_compile_definitions(grinch_fabric_native PRIVATE GRINCH_FABRIC_STARTUP)
+if (GRINCH_TRACE)
+  target_sources(grinch_fabric_native PRIVATE ${CMAKE_SOURCE_DIR}/internal/trace.cpp)
+  target_compile_definitions(grinch_fabric_native PRIVATE GRINCH_TRACE)
+endif()
 target_include_directories(grinch_fabric_native PRIVATE ${JNI_INCLUDE_DIRS})
 target_link_libraries(grinch_fabric_native PRIVATE
   "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" grinch_theme imgui ${GRINCH_GL_TARGET}
@@ -110,6 +114,15 @@ set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchBucketHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchChatHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchFlipFrameHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchHurtCamHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchFireHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchParticleHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchScreenHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchHudHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchItemHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchLoadingHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchPackHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchTextHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchClientCloseHook.java"
   "${ACTIVITY_JAVA}")
 

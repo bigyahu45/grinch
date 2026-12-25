@@ -77,6 +77,8 @@ namespace Lp {
   constexpr const char* kClass = "net.minecraft.class_746";
   constexpr const char* m_sendPosition = "method_3136";
   constexpr const char* md_sendPosition = "()V";
+  constexpr const char* m_drop = "method_7290";
+  constexpr const char* md_drop = "(Z)Z";
   constexpr const char* f_input = "field_3913";
   constexpr const char* fd_input = "Lnet/minecraft/class_744;";
   constexpr const char* f_connection = "field_3944";
@@ -97,11 +99,15 @@ namespace Cpl {
   // tab-list entry by UUID (the String overload is method_2874)
   constexpr const char* m_getPlayerInfo = "method_2871";
   constexpr const char* md_getPlayerInfo = "(Ljava/util/UUID;)Lnet/minecraft/class_640;";
+  constexpr const char* m_getOnlinePlayers = "method_2880";
+  constexpr const char* md_getOnlinePlayers = "()Ljava/util/Collection;";
 }
 
 // net.minecraft.client.multiplayer.PlayerInfo (a tab-list entry)
 namespace Pi {
   constexpr const char* kClass = "net.minecraft.class_640";
+  constexpr const char* m_getProfile = "method_2966";
+  constexpr const char* md_getProfile = "()Lcom/mojang/authlib/GameProfile;";
   constexpr const char* m_getLatency = "method_2959";
   constexpr const char* md_getLatency = "()I";
   constexpr const char* m_getGameMode = "method_2958";

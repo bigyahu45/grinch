@@ -46,7 +46,7 @@ int main() {
   e.pos = e.prevPos = Vec3(0.5f, 64, 6.5f); e.health = 10; e.distance = 6; e.uuidVersion = 4; e.inTab = true;
   s.entities.push_back(e);
   EntityInfo it = e;
-  it.kind = EntKind::Item; it.name = "Diamond"; it.typeName = "minecraft:diamond"; it.handle = 8; it.id = 8; it.pos = it.prevPos = Vec3(1.5f, 64, 5.5f);
+  it.kind = EntKind::Item; it.name = "Diamond"; it.typeName = "minecraft:item"; it.itemId = "minecraft:diamond"; it.handle = 8; it.id = 8; it.pos = it.prevPos = Vec3(1.5f, 64, 5.5f);
   s.entities.push_back(it); s.items.push_back(it);
 
   auto draw = [&](Module& m) {

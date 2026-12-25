@@ -304,12 +304,13 @@ REGISTER_BEHAVIOR(AutoDrainB, "auto-drain");
 // ==================================================================== Auto Elytra
 namespace {
 struct AutoElytraB : Behavior {
+  bool armed_ = false;
   bool triedEquip_ = false, gliding_ = false;
   Timer step_;
   uint64_t startedAt_ = 0, spaceNext_ = 0;
   KeyEdge space_;
 
-  void onEnable(Module& m) override { triedEquip_ = false; gliding_ = false; startedAt_ = 0; spaceNext_ = 0; (void)m; }
+  void onEnable(Module& m) override { triedEquip_ = false; gliding_ = false; armed_ = false; startedAt_ = 0; spaceNext_ = 0; (void)m; }
   void onDisable(Module& m) override { triedEquip_ = false; gliding_ = false; (void)m; }
 
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
@@ -317,28 +318,32 @@ struct AutoElytraB : Behavior {
     if (!s.inGame || client().gameplayPaused()) return;
     if (!startedAt_) startedAt_ = nowMs();
 
-    // 1) equip: quick-move an elytra from the main inventory into the chest slot.
+    // 1) equip: swap an elytra into the chest slot (menu slot 6), whatever is worn there.
     if (!triedEquip_) {
-      for (int j = 0; j < 27; j++) {
-        if (s.self.mainInv[j].empty || !contains(lower(s.self.mainInv[j].itemName), "elytra")) continue;
-        g.clickSlot(9 + j, 0, "QUICK_MOVE");
-        triedEquip_ = true;
-        step_.reset();
+      triedEquip_ = true; // already worn or none around
+      step_.reset();
+      int hot = hotbarFind(s.self, "elytra"), inv = invFind(s.self, "elytra");
+      if (hot >= 0) { g.clickSlot(6, hot, "SWAP"); return; }
+      if (inv >= 0) {
+        int via = s.self.hotbarIndex;
+        g.clickSlot(inv, via, "SWAP"); // through the held slot, which gets its item back
+        g.clickSlot(6, via, "SWAP");
+        g.clickSlot(inv, via, "SWAP");
         return;
       }
-      triedEquip_ = true; // already worn or none around
     }
 
     // 2) takeoff: jump (optional), then a synthetic jump-press while falling —
     //    vanilla reads that fresh press as "start gliding".
     if (!gliding_) {
-      if (m.bval("auto-elytra-require-land") && !s.self.onGround) return;
+      if (m.bval("auto-elytra-require-land") && !s.self.onGround && !armed_) return; // not in the middle of a fall
       if (!step_.elapsed(rangeMs(m, "auto-elytra-delay"))) return;
-      if (m.bval("auto-elytra-auto-jump") && s.self.onGround) { g.jump(); return; }
+      if (s.self.onGround) { armed_ = true; if (m.bval("auto-elytra-auto-jump")) { g.jump(); step_.reset(); } return; }
       if (!s.self.onGround && s.self.velocity.y < -0.1f) {
         g.setKey(keys::K_SPACE, false);
         g.jump();
         gliding_ = true;
+        startedAt_ = nowMs(); // Fly Time counts from the takeoff
         step_.reset();
       }
       return;
@@ -346,6 +351,7 @@ struct AutoElytraB : Behavior {
 
     // 3) firework boost while gliding (airborne, not climbing).
     bool airborne = !s.self.onGround;
+    if (!airborne && nowMs() - startedAt_ > 300) { gliding_ = false; return; } // landed: ready for the next jump
     if (m.bval("auto-elytra-firework") && airborne && step_.elapsed(rangeMs(m, "auto-elytra-delay"))) {
       Swapper fw;
       if (fw.swapTo(g, s.self, "firework")) {
@@ -672,7 +678,7 @@ namespace {
 struct NameHiderB : Behavior {
   std::string fake_;
   uint64_t nextRoll_ = 0;
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame) return;
     if (m.enumVal("name-hider-mode") == "Custom") {
@@ -681,8 +687,8 @@ struct NameHiderB : Behavior {
       fake_ = genName();
       nextRoll_ = nowMs() + (uint64_t)m.fval("name-hider-speed");
     }
-    // Chat lines / F5 name replacement are vanilla text renders — that half
-    // belongs to the render layer. The maintained alias is the module's state.
+    // the game draws every text through GrinchTextHook, which applies the aliases
+    if (!fake_.empty() && !s.self.name.empty()) client().aliases.push_back({s.self.name, fake_});
     (void)g;
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
@@ -750,7 +756,7 @@ struct PotionRefillB : Behavior {
         for (int j = 0; j < 27; j++) {
           const ItemStackInfo& it = s.self.mainInv[j];
           if (it.empty || !contains(lower(it.itemName), "splash_potion")) continue;
-          if (m.bval("potion-refill-health-pot-only") && !contains(lower(it.display), "heal")) continue;
+          if (m.bval("potion-refill-health-pot-only") && !healName(lower(it.display))) continue;
           g.clickSlot(9 + j, i, "SWAP");
           next_ = nowMs() + rangeMs(m, "potion-refill-delay");
           break;
@@ -792,17 +798,31 @@ REGISTER_BEHAVIOR(RenderOptimizerB, "render-optimizer");
 // ==================================================================== Streamer Mode
 namespace {
 struct StreamerModeB : Behavior {
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame) return;
-    // nametags off for everyone (per-entity control / friend exclusion needs
-    // render-layer name access); chat aliases likewise.
-    g.setNametagsVisible(false);
-    (void)s;
+  std::unordered_map<std::string, std::string> given_; // an alias stays with its player
+  std::vector<std::string> names_;
+  std::string style_;
+  uint64_t nextList_ = 0;
+  int count_ = 0;
+  bool hidTags_ = false;
+  void onEnable(Module&) override { given_.clear(); count_ = 0; nextList_ = 0; }
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !s.inGame) return;
+    std::string prefix = m.sval("streamer-mode-prefix"), mode = m.enumVal("streamer-mode-mode");
+    if (style_ != prefix + "/" + mode) { style_ = prefix + "/" + mode; given_.clear(); count_ = 0; }
+    if (nowMs() >= nextList_) { nextList_ = nowMs() + 500; names_ = g.onlinePlayers(); }
+    if (names_.empty()) { g.setNametagsVisible(false); hidTags_ = true; return; } // no text hook here: hide the tags instead
+    auto add = [&](const std::string& real) {
+      if (real.empty()) return;
+      if (real == s.self.name ? !m.bval("streamer-mode-include-self") : m.bval("streamer-mode-exclude-friends") && friends.isFriend(real)) return;
+      std::string& alias = given_[real];
+      if (alias.empty()) alias = prefix + (mode == "Random" ? genName() : std::to_string(++count_));
+      client().aliases.push_back({real, alias});
+    };
+    for (auto& n : names_) add(n);
   }
-  void onDisable(Module& m) override {
-    if (Game* g = client().game()) g->setNametagsVisible(true);
-    (void)m;
+  void onDisable(Module&) override {
+    if (Game* g = client().game(); g && hidTags_) g->setNametagsVisible(true);
+    hidTags_ = false;
   }
 };
 REGISTER_BEHAVIOR(StreamerModeB, "streamer-mode");

@@ -309,7 +309,7 @@ struct MacePotB : Behavior {
       const ItemStackInfo& it = s.self.hotbar[i];
       if (it.empty || !contains(lower(it.itemName), "potion")) continue;
       std::string dn = lower(it.display);
-      if (contains(dn, "speed") || contains(dn, "strength")) { slot = i; break; }
+      if (contains(dn, "speed") || contains(dn, "swift") || contains(dn, "strength") || contains(dn, "schnelligkeit") || contains(dn, "rke")) { slot = i; break; }
       if (slot < 0) slot = i;
     }
     if (slot < 0) return;
@@ -1047,7 +1047,7 @@ struct PearlFollowB : Behavior {
       float yaw, pitch;
       anglesTo(s.self.eye, theirLanding_, yaw, pitch);
       float bestErr = 1e9f, bestPitch = -40.f;
-      for (float p = -20.f; p >= -75.f; p -= 5.f) {
+      for (float p = 40.f; p >= -80.f; p -= 1.f) {
         Vec3 v0 = mcLookDir(yaw, p) * 1.5f;
         Vec3 landing = simulatePearl(s.self.eye, v0, 200);
         float err = landing.distTo(theirLanding_);

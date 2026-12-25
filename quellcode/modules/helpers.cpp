@@ -116,13 +116,12 @@ Vec3 misplaceOffset(const GameSnapshot& s, const EntityInfo& e) {
   if (!m || !m->enabled.load()) return Vec3();
   float d = s.self.pos.distTo(e.pos);
   if (d >= m->fval("misplace-min-range") + 3.f) return Vec3();
-  // push 1.2 blocks further away from us (or towards us in disadvantage mode)
+  // 1.2 blocks towards us, or further away in disadvantage mode (as its description says)
   Vec3 dir = (e.pos - s.self.pos);
   dir.y = 0;
   if (dir.length() < 0.01f) return Vec3();
   dir = dir.normalized();
-  float amt = m->bval("misplace-disadvantage-mode") ? -1.2f : 1.2f;
-  // In disadvantage mode players get pulled closer so they look like cheaters when they hit us.
+  float amt = m->bval("misplace-disadvantage-mode") ? 1.2f : -1.2f;
   return dir * amt;
 }
 
@@ -316,13 +315,13 @@ void driveKeys(Game& g, const GameSnapshot& s, float desiredYaw) {
   set(keys::K_W, false); set(keys::K_A, false); set(keys::K_S, false); set(keys::K_D, false);
   if (std::fabs(rel) <= 22.5f) { set(keys::K_W, true); }
   else if (std::fabs(rel) >= 157.5f) { set(keys::K_S, true); }
-  else if (rel > 0) { // target to our left
-    if (rel <= 67.5f) { set(keys::K_W, true); set(keys::K_A, true); }
-    else if (rel <= 112.5f) { set(keys::K_A, true); }
+  else if (rel < 0) { // yaw grows clockwise: a smaller one is to our left
+    if (rel >= -67.5f) { set(keys::K_W, true); set(keys::K_A, true); }
+    else if (rel >= -112.5f) { set(keys::K_A, true); }
     else { set(keys::K_A, true); set(keys::K_S, true); }
   } else {
-    if (rel >= -67.5f) { set(keys::K_W, true); set(keys::K_D, true); }
-    else if (rel >= -112.5f) { set(keys::K_D, true); }
+    if (rel <= 67.5f) { set(keys::K_W, true); set(keys::K_D, true); }
+    else if (rel <= 112.5f) { set(keys::K_D, true); }
     else { set(keys::K_D, true); set(keys::K_S, true); }
   }
 }
@@ -335,6 +334,15 @@ void releaseDriveKeys(Game& g) {
 Rng& rng() {
   static Rng r((uint32_t)(nowUs() & 0xFFFFFFFFull));
   return r;
+}
+
+std::string lookedAtBlock(Game& g, const GameSnapshot& s, float reach) {
+  Vec3 dir = mcLookDir(s.self.yaw, s.self.pitch);
+  for (float t = 0.1f; t <= reach; t += 0.1f) {
+    std::string n = g.blockNameAt(s.self.eye + dir * t);
+    if (!n.empty()) return n;
+  }
+  return {};
 }
 
 const std::vector<std::string> kBedBlocks = {

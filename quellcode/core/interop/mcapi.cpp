@@ -50,7 +50,7 @@ DECL_F(Pl, inventoryMenu);
 DECL_F(Lp, connection);
 DECL_F(Mc, missTime); DECL_F(Lp, input); DECL_F(Pl, inventory); DECL_F(Pl, foodData); DECL_F(Liv, attributes); DECL_F(Liv, equipment);
 DECL_F(Liv, xxa); DECL_F(Liv, zza); DECL_F(Liv, jumping);
-DECL_M(Mc, setCameraEntity); DECL_M(Lp, sendPosition); DECL_M(Ent, setPos);
+DECL_M(Mc, setCameraEntity); DECL_M(Lp, sendPosition); DECL_M(Lp, drop); DECL_M(Ent, setPos);
 DECL_M(Liv, setHealth); DECL_M(Liv, getAbsorptionAmount); DECL_M(Liv, setAbsorptionAmount);
 DECL_F(Liv, lastDamageStamp); DECL_M(Liv, getLastDamageSource);
 DECL_M(Ds, getEntity); DECL_M(Ds, getDirectEntity); DECL_M(Ds, getSourcePosition); DECL_M(Ds, typeHolder);
@@ -96,7 +96,7 @@ DECL_M(Ent, isSprinting); DECL_M(Ent, setSprinting); DECL_M(Ent, getEyePosition)
 DECL_M(Ent, setRot); DECL_M(Ent, getYRot); DECL_M(Ent, getXRot); DECL_M(Ent, isShiftKeyDown); DECL_M(Ent, isOnFire);
 DECL_M(Liv, getHealth); DECL_M(Liv, getMaxHealth); DECL_M(Liv, getMainHandItem); DECL_M(Liv, getOffhandItem); DECL_M(Liv, getArmorValue);
 DECL_M(Liv, isDeadOrDying); DECL_M(Liv, getAttributes); DECL_M(Liv, swing); DECL_M(Liv, isUsingItem); DECL_M(Liv, isBlocking);
-DECL_M(Pl, getInventory); DECL_M(Pl, getFoodData); DECL_M(Pl, getAbilities); DECL_M(Pl, drop); DECL_M(Pl, getGameProfile); DECL_M(Pl, closeContainer);
+DECL_M(Pl, getInventory); DECL_M(Pl, getFoodData); DECL_M(Pl, getAbilities); DECL_M(Pl, getGameProfile); DECL_M(Pl, closeContainer);
 DECL_M(Key, isDown); DECL_M(Key, setDown); DECL_M(Key, consumeClick);
 DECL_M(Oi, set); DECL_M(Oi, get);
 DECL_M(Gm, attack); DECL_M(Gm, useItem); DECL_M(Gm, handleInventoryMouseClick); DECL_M(Gm, useItemOn); DECL_M(Gm, destroyBlock);
@@ -138,7 +138,7 @@ DECL_M(Et, toShortString);
 DECL_M(Lha, getMinY);
 DECL_M(Vi, getX); DECL_M(Vi, getY); DECL_M(Vi, getZ);
 DECL_M(Cl, entitiesForRendering);
-DECL_M(Cpl, sendChat); DECL_M(Cpl, sendCommand); DECL_M(Cpl, getPlayerInfo);
+DECL_M(Cpl, sendChat); DECL_M(Cpl, sendCommand); DECL_M(Cpl, getPlayerInfo); DECL_M(Cpl, getOnlinePlayers); DECL_M(Pi, getProfile);
 DECL_M(Pi, getLatency); DECL_M(Pi, getGameMode); DECL_M(Gt, getId);
 DECL_M(Liv, getEffect); DECL_M(Liv, getItemBySlot); DECL_M(Is, getEnchantments); DECL_M(Mei, getAmplifier);
 DECL_M(Lac, getDifficulty); DECL_M(Dif, getId); DECL_M(Ien, entrySet); DECL_M(Hol, getRegisteredName);
@@ -304,7 +304,7 @@ bool init() {
   BIND_F(Lp, connection);
   BIND_F(Mc, missTime); BIND_F(Lp, input); BIND_F(Pl, inventory); BIND_F(Pl, foodData); BIND_F(Liv, attributes); BIND_F(Liv, equipment);
   BIND_F(Liv, xxa); BIND_F(Liv, zza); BIND_F(Liv, jumping);
-  BIND_M(Mc, setCameraEntity); BIND_M(Lp, sendPosition); BIND_M(Ent, setPos);
+  BIND_M(Mc, setCameraEntity); BIND_M(Lp, sendPosition); BIND_M(Lp, drop); BIND_M(Ent, setPos);
   BIND_M(Liv, setHealth); BIND_M(Liv, getAbsorptionAmount); BIND_M(Liv, setAbsorptionAmount);
   BIND_F(Liv, lastDamageStamp); BIND_M(Liv, getLastDamageSource);
   BIND_M(Ds, getEntity); BIND_M(Ds, getDirectEntity); BIND_M(Ds, getSourcePosition); BIND_M(Ds, typeHolder);
@@ -354,7 +354,7 @@ bool init() {
   BIND_M(Ent, setRot); BIND_M(Ent, getYRot); BIND_M(Ent, getXRot); BIND_M(Ent, isShiftKeyDown); BIND_M(Ent, isOnFire);
   BIND_M(Liv, getHealth); BIND_M(Liv, getMaxHealth); BIND_M(Liv, getMainHandItem); BIND_M(Liv, getOffhandItem); BIND_M(Liv, getArmorValue);
   BIND_M(Liv, isDeadOrDying); BIND_M(Liv, getAttributes); BIND_M(Liv, swing); BIND_M(Liv, isUsingItem); BIND_M(Liv, isBlocking);
-  BIND_M(Pl, getInventory); BIND_M(Pl, getFoodData); BIND_M(Pl, getAbilities); BIND_M(Pl, drop); BIND_M(Pl, getGameProfile); BIND_M(Pl, closeContainer);
+  BIND_M(Pl, getInventory); BIND_M(Pl, getFoodData); BIND_M(Pl, getAbilities); BIND_M(Pl, getGameProfile); BIND_M(Pl, closeContainer);
   BIND_M(Key, isDown); BIND_M(Key, setDown); BIND_M(Key, consumeClick);
   BIND_M(Oi, set); BIND_M(Oi, get);
   BIND_M(Gm, attack); BIND_M(Gm, useItem); BIND_M(Gm, handleInventoryMouseClick); BIND_M(Gm, useItemOn); BIND_M(Gm, destroyBlock);
@@ -396,7 +396,7 @@ bool init() {
   BIND_M(Lha, getMinY);
   BIND_M(Vi, getX); BIND_M(Vi, getY); BIND_M(Vi, getZ);
   BIND_M(Cl, entitiesForRendering);
-  BIND_M(Cpl, sendChat); BIND_M(Cpl, sendCommand); BIND_M(Cpl, getPlayerInfo);
+  BIND_M(Cpl, sendChat); BIND_M(Cpl, sendCommand); BIND_M(Cpl, getPlayerInfo); BIND_M(Cpl, getOnlinePlayers); BIND_M(Pi, getProfile);
   BIND_M(Pi, getLatency); BIND_M(Pi, getGameMode); BIND_M(Gt, getId);
   BIND_M(Liv, getEffect); BIND_M(Liv, getItemBySlot); BIND_M(Is, getEnchantments); BIND_M(Mei, getAmplifier);
   BIND_M(Lac, getDifficulty); BIND_M(Dif, getId); BIND_M(Ien, entrySet); BIND_M(Hol, getRegisteredName);
@@ -817,14 +817,18 @@ static ItemStackInfo readStack(jobject stack) {
   return r;
 }
 
-static std::string profileName(jobject playerEntity) {
+static std::string gameProfileName(jobject prof) {
   JNIEnv* e = jvm::env;
-  jobject prof = e->CallObjectMethod(playerEntity, M_Pl_getGameProfile);
-  clearEx();
   if (!prof) return {};
   jstring s = (jstring)e->CallObjectMethod(prof, M_GameProfile_getName);
   clearEx();
   return jvm::toStr(s);
+}
+
+static std::string profileName(jobject playerEntity) {
+  jobject prof = jvm::env->CallObjectMethod(playerEntity, M_Pl_getGameProfile);
+  clearEx();
+  return gameProfileName(prof);
 }
 
 static jobject listGet(jobject list, int i) { return jvm::env->CallObjectMethod(list, M_List_get, (jint)i); }
@@ -986,6 +990,7 @@ void buildSnapshot(GameSnapshot& snap) {
   // ---- scoreboard + own team (teammate/team color support)
   jobject scoreboard = callObj(lv, M_Lvl_getScoreboard);
   std::string selfName = profileName(pl);
+  snap.self.name = selfName;
   jobject selfTeam = nullptr;
   if (scoreboard && !selfName.empty()) {
     jstring jn = jvm::str(selfName.c_str());
@@ -1143,6 +1148,7 @@ void buildSnapshot(GameSnapshot& snap) {
           if (st) {
             ItemStackInfo si = readStack(st);
             ei.stackCount = si.count;
+            ei.itemId = si.itemName;
             ei.name = si.empty ? ei.typeName : (si.display.empty() ? si.itemName : si.display);
             e->DeleteLocalRef(st);
           } else ei.name = ei.typeName;
@@ -1263,31 +1269,6 @@ static jobject blockStateObj(const Vec3& p) {
 }
 
 // Blocks.<UPPER_SNAKE> static cache (global refs; registry path -> Block).
-static std::unordered_map<std::string, jobject> g_blockCache;
-static jobject blockStatic(const std::string& registryPath) {
-  auto it = g_blockCache.find(registryPath);
-  if (it != g_blockCache.end()) return it->second;
-  std::string f;
-  for (char c : registryPath) {
-    if (c == ':' || c == '_' || c == '/') f += '_';
-    else f += (char)std::toupper((unsigned char)c);
-  }
-  jobject blk = nullptr;
-  if (C_Blk && !f.empty()) {
-    jfieldID fid = sfld(C_Blk, f.c_str(), "Lnet/minecraft/class_2248;");
-    if (fid) {
-      jobject o = jvm::env->GetStaticObjectField(C_Blk, fid);
-      clearEx();
-      if (o) {
-        blk = jvm::env->NewGlobalRef(o);
-        jvm::env->DeleteLocalRef(o);
-      }
-    }
-  }
-  g_blockCache[registryPath] = blk; // nullptr for unknown names (cached negative)
-  return blk;
-}
-
 // Press a movement/interaction KeyMapping by GLFW key code (used by modules + menu).
 void setKeybindDown(const char* owner, int key, bool down) {
   (void)owner;
@@ -1554,15 +1535,9 @@ void InternalGame::dropHeld(bool all) {
   JNIEnv* e = jvm::env;
   jobject pl = mc::player();
   if (!pl) return;
-  jobject inv = e->CallObjectMethod(pl, F::M_Pl_getInventory);
+  // the Q key. Player.drop(stack, all) only acts on the server: nothing was ever dropped
+  e->CallBooleanMethod(pl, F::M_Lp_drop, (jboolean)all);
   if (e->ExceptionCheck()) e->ExceptionClear();
-  if (!inv) return;
-  jobject held = e->CallObjectMethod(inv, F::M_Inv_getSelectedItem);
-  if (e->ExceptionCheck()) e->ExceptionClear();
-  if (held) {
-    e->CallObjectMethod(pl, F::M_Pl_drop, held, (jboolean)all);
-    if (e->ExceptionCheck()) e->ExceptionClear();
-  }
 }
 void InternalGame::clickSlot(int slotIdx, int button, const char* clickType) {
   JNIEnv* e = jvm::env;
@@ -1777,7 +1752,54 @@ bool InternalGame::setFreecam(bool on, float speed, float vertical, bool freezeB
   return true;
 }
 
+// Freelook: the body keeps its rotation, the mouse turns only the camera around it.
+bool InternalGame::setFreelook(bool on, float distance, bool clip, bool thirdPerson, bool restrictPitch) {
+  JNIEnv* e = jvm::env;
+  jobject m = mc::mc(), pl = mc::player(), opt = mc::options();
+  if (!on || fcPlayer_ || !m || !pl || !opt || !e->IsSameObject(e->GetObjectField(m, F::F_Mc_cameraEntity), pl)) {
+    if (flPlayer_) {
+      if (opt && flPerspective_) e->CallVoidMethod(opt, F::M_Opt_setCameraType, flPerspective_);
+      F::clearEx();
+      for (jobject* r : { &flPlayer_, &flPerspective_ }) { if (*r) e->DeleteGlobalRef(*r); *r = nullptr; }
+    }
+    return false;
+  }
+  flDistance_ = distance; flClip_ = clip; flThird_ = thirdPerson; flRestrict_ = restrictPitch;
+  if (flPlayer_) return true;
+  jobject view = F::callObj(opt, F::M_Opt_getCameraType);
+  if (!view) return false;
+  flPerspective_ = e->NewGlobalRef(view);
+  flPlayer_ = e->NewGlobalRef(pl);
+  flYaw_ = e->GetFloatField(pl, F::F_Ent_yRot);
+  flPitch_ = e->GetFloatField(pl, F::F_Ent_xRot);
+  // first person: the game then puts the camera on the eye, the distance is added below
+  e->CallVoidMethod(opt, F::M_Opt_setCameraType, e->GetStaticObjectField(F::C_Ct, F::SF_Ct_FIRST_PERSON));
+  F::clearEx();
+  return true;
+}
+
+void InternalGame::updateFreelookCamera(jobject camera) {
+  JNIEnv* e = jvm::env;
+  jobject m = mc::mc();
+  if (!m || !e->IsSameObject(e->GetObjectField(m, F::F_Mc_cameraEntity), flPlayer_)) return;
+  jobject pos = e->GetObjectField(camera, F::F_Cam_position);
+  if (!pos) return;
+  const double x = e->GetDoubleField(pos, F::F_V3_x), y = e->GetDoubleField(pos, F::F_V3_y), z = e->GetDoubleField(pos, F::F_V3_z);
+  e->CallVoidMethod(camera, F::M_Cam_setRotation, flYaw_, flPitch_);
+  F::clearEx();
+  if (!flThird_) return;
+  const Vec3 eye((float)x, (float)y, (float)z), back = mcLookDir(flYaw_, flPitch_) * -1.f;
+  float dist = 4.f * flDistance_;
+  if (!flClip_)
+    for (float t = 0.1f; t <= dist; t += 0.1f)
+      if (blockAt(eye + back * (t + 0.2f))) { dist = std::max(0.f, t - 0.1f); break; }
+  e->SetBooleanField(camera, F::F_Cam_detached, JNI_TRUE);
+  e->CallVoidMethod(camera, F::M_Cam_setPosition, x + back.x * dist, y + back.y * dist, z + back.z * dist);
+  F::clearEx();
+}
+
 void InternalGame::updateFreecamCamera(jobject camera) {
+  if (flPlayer_) { updateFreelookCamera(camera); return; }
   if (!fcPlayer_) return;
   JNIEnv* e = jvm::env;
   jobject m = mc::mc();
@@ -1800,6 +1822,12 @@ void InternalGame::updateFreecamCamera(jobject camera) {
 
 bool InternalGame::turnFreecam(jobject entity, double dx, double dy) {
   JNIEnv* e = jvm::env;
+  if (flPlayer_ && e->IsSameObject(entity, flPlayer_)) {
+    flYaw_ += static_cast<float>(dx * 0.15);
+    flPitch_ += static_cast<float>(dy * 0.15);
+    if (flRestrict_) flPitch_ = std::clamp(flPitch_, -90.f, 90.f);
+    return true;
+  }
   if (!fcPlayer_ || !e->IsSameObject(entity, fcPlayer_)) return false;
   jobject m = mc::mc();
   if (!freecamWorldMatches(m)) return false;
@@ -2259,21 +2287,17 @@ uint64_t InternalGame::crosshairEntity() {
   return h;
 }
 
+// By registry name: the constants in Blocks have obfuscated field names, so looking
+// "RESPAWN_ANCHOR" up there never found anything.
 int InternalGame::blockIndexAt(const Vec3& pos, const std::vector<std::string>& names) {
   JNIEnv* e = jvm::env;
   jobject state = F::blockStateObj(pos);
   if (!state) return -2;
   int out = -1;
   if (!F::callBool(state, F::M_Bsb_isAir)) {
-    jobject block = e->CallObjectMethod(state, F::M_Bsb_getBlock);
-    if (e->ExceptionCheck()) e->ExceptionClear();
-    if (block) {
-      for (size_t i = 0; i < names.size(); i++) {
-        jobject target = F::blockStatic(names[i]);
-        if (target && e->IsSameObject(block, target)) { out = (int)i; break; }
-      }
-      e->DeleteLocalRef(block);
-    }
+    std::string name = blockNameAt(pos);
+    for (size_t i = 0; i < names.size(); i++)
+      if (isId(name, names[i].c_str())) { out = (int)i; break; }
   }
   e->DeleteLocalRef(state);
   return out;
@@ -2304,6 +2328,33 @@ std::string InternalGame::blockNameAt(const Vec3& pos) {
     }
   }
   e->DeleteLocalRef(state);
+  return out;
+}
+
+std::vector<std::string> InternalGame::onlinePlayers() {
+  std::vector<std::string> out;
+  JNIEnv* e = jvm::env;
+  jobject pl = mc::player();
+  jobject con = pl ? e->GetObjectField(pl, F::F_Lp_connection) : nullptr;
+  jobject all = con ? F::callObj(con, F::M_Cpl_getOnlinePlayers) : nullptr;
+  F::clearEx();
+  if (!all) return out;
+  static jclass colClass = (jclass)e->NewGlobalRef(e->FindClass("java/util/Collection"));
+  static jmethodID toArray = e->GetMethodID(colClass, "toArray", "()[Ljava/lang/Object;");
+  jobjectArray arr = (jobjectArray)e->CallObjectMethod(all, toArray);
+  F::clearEx();
+  if (!arr) return out;
+  for (jsize i = 0, c = std::min<jsize>(e->GetArrayLength(arr), 500); i < c; i++) {
+    if (e->PushLocalFrame(16) != 0) break;
+    jobject info = e->GetObjectArrayElement(arr, i);
+    jobject prof = info ? F::callObj(info, F::M_Pi_getProfile) : nullptr;
+    F::clearEx();
+    if (prof) {
+      std::string n = F::gameProfileName(prof);
+      if (!n.empty()) out.push_back(n);
+    }
+    e->PopLocalFrame(nullptr);
+  }
   return out;
 }
 

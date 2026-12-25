@@ -51,9 +51,68 @@ public final class GrinchClient implements ClientModInitializer {
         for (String line; (line = Updater.pollLog()) != null; ) say(line);
     }
 
+    // Which parts of the game's own drawing to leave out: Client::RenderFlag in core/client.h.
+    public static final int NO_HURT_CAM = 1, NO_FIRE = 2, NO_PARTICLES = 4, NO_BACKGROUND_TINT = 8, SHORT_LOADING = 16,
+        NO_SCOREBOARD = 32, NO_TITLE = 64, NO_HOTBAR_TEXT = 128, NO_ITEM_BOUNCE = 256, NO_SERVER_PACK = 512;
+    private static volatile int renderFlags;
+    private static volatile String[] aliases; // real, shown, real, shown ... or null
+
+    public static boolean off(int flag) {
+        return (renderFlags & flag) != 0;
+    }
+
+    /** Text the game is about to draw, with hidden player names replaced. */
+    public static String mask(String text) {
+        String[] names = aliases;
+        if (names == null || text == null || text.length() < 2) return text;
+        for (int i = 0; i + 1 < names.length; i += 2) {
+            String real = names[i];
+            int at = text.indexOf(real);
+            if (at < 0) continue;
+            StringBuilder out = new StringBuilder(text.length() + 16);
+            int from = 0;
+            for (; at >= 0; at = text.indexOf(real, at + real.length())) {
+                int end = at + real.length();
+                if (at > 0 && isNameChar(text.charAt(at - 1)) && !(at > 1 && text.charAt(at - 2) == '\u00a7')) continue;
+                if (end < text.length() && isNameChar(text.charAt(end))) continue;
+                out.append(text, from, at).append(names[i + 1]);
+                from = end;
+            }
+            text = out.append(text, from, text.length()).toString();
+        }
+        return text;
+    }
+
+    private static boolean isNameChar(char c) {
+        return c == '_' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
+    }
+
+    /** Answers a server's resource pack request without loading the pack. True: handled. */
+    public static boolean refusePack(Object listener, java.util.UUID id) {
+        if (!off(NO_SERVER_PACK)) return false;
+        try {
+            ClassLoader loader = GrinchClient.class.getClassLoader();
+            Class<?> action = Class.forName("net.minecraft.class_2856$class_2857", true, loader);
+            Class<?> reply = Class.forName("net.minecraft.class_2856", true, loader);
+            java.lang.reflect.Method send = Class.forName("net.minecraft.class_8673", true, loader)
+                .getMethod("method_52787", Class.forName("net.minecraft.class_2596", true, loader));
+            for (String answer : new String[] {"field_13016", "field_47704", "field_13017"}) { // accepted, downloaded, loaded
+                Object value = action.getField(answer).get(null);
+                send.invoke(listener, reply.getConstructor(java.util.UUID.class, action).newInstance(id, value));
+            }
+            say("server resource pack skipped");
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            say("could not skip the server resource pack: " + e);
+            return false;
+        }
+    }
+
     private static void afterFrame(int status) {
         drainUpdaterLog();
-        if (status != 1) return;
+        if (status != 1) { renderFlags = 0; aliases = null; return; }
+        renderFlags = nativeRenderFlags();
+        aliases = nativeAliases();
         String toast = Updater.pollToast();
         if (toast != null) nativeNotify(toast);
     }
@@ -149,6 +208,8 @@ public final class GrinchClient implements ClientModInitializer {
         if (!active) return;
         active = false;
         ready = false;
+        renderFlags = 0;
+        aliases = null;
         try {
             nativeStop();
         } catch (LinkageError | RuntimeException e) {
@@ -235,5 +296,7 @@ public final class GrinchClient implements ClientModInitializer {
     private static native void nativeBucketEmptied(int x, int y, int z);
     private static native boolean nativeTurnCamera(Object entity, double dx, double dy);
     private static native boolean nativeHideChat(boolean focused);
+    private static native int nativeRenderFlags();
+    private static native String[] nativeAliases();
     private static native void nativeStop();
 }

@@ -90,6 +90,32 @@ extern "C" JNIEXPORT jboolean JNICALL Java_grinch_fabric_GrinchClient_nativeHide
   return chat && chat->enabled.load() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jint JNICALL Java_grinch_fabric_GrinchClient_nativeRenderFlags(JNIEnv*, jclass) {
+  return grinch::internal::acceptsInput() ? grinch::client().renderFlags() : 0;
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL Java_grinch_fabric_GrinchClient_nativeAliases(JNIEnv* env, jclass) {
+  static jobjectArray last = nullptr; // rebuilt only when the list changed
+  static std::vector<std::pair<std::string, std::string>> shown;
+  const auto& now = grinch::client().aliases;
+  if (!grinch::internal::acceptsInput() || now.empty()) return nullptr;
+  if (last && now == shown) return last;
+  jclass str = env->FindClass("java/lang/String");
+  jobjectArray out = str ? env->NewObjectArray((jsize)now.size() * 2, str, nullptr) : nullptr;
+  if (!out) return nullptr;
+  for (size_t i = 0; i < now.size(); i++) {
+    jstring a = env->NewStringUTF(now[i].first.c_str()), b = env->NewStringUTF(now[i].second.c_str());
+    env->SetObjectArrayElement(out, (jsize)i * 2, a);
+    env->SetObjectArrayElement(out, (jsize)i * 2 + 1, b);
+    env->DeleteLocalRef(a);
+    env->DeleteLocalRef(b);
+  }
+  if (last) env->DeleteGlobalRef(last);
+  last = (jobjectArray)env->NewGlobalRef(out);
+  shown = now;
+  return last;
+}
+
 extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeNotify(
     JNIEnv* env, jclass, jstring message) {
   if (!message || !grinch::internal::acceptsInput()) return;

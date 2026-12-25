@@ -696,7 +696,7 @@ REGISTER_BEHAVIOR(RadarB, "radar");
 namespace {
 struct FreelookB : Behavior {
   KeyEdge key_;
-  bool active_ = false;
+  bool active_ = false, detached_ = false;
   float baseYaw_ = 0, basePitch_ = 0;
   void onEnable(Module&) override {
     client().setModuleEnabled(client().mm().byId("freecam"), false);
@@ -708,6 +708,10 @@ struct FreelookB : Behavior {
     bool held = k != 0 && key_.held(k);
     if (!held) { end(game); return; }
 
+    if (game.setFreelook(true, m.fval("freelook-distance"), m.bval("freelook-view-clip"), m.bval("freelook-third-person"), m.bval("freelook-restrict-pitch"))) {
+      detached_ = true; // the camera turns on its own, the body needs no help
+      return;
+    }
     if (!active_) {
       active_ = true;
       baseYaw_ = snap.self.yaw;      // remember where we were walking
@@ -724,6 +728,7 @@ struct FreelookB : Behavior {
     // view-clip / distance are camera-side flourishes; the view follows the player here.
   }
   void end(Game& game) {
+    if (detached_) { game.setFreelook(false); detached_ = false; }
     if (!active_) return;
     active_ = false;
     releaseDriveKeys(game);
@@ -1031,13 +1036,15 @@ struct ItemEspB : Behavior {
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load()) return;
     if (!snap.inGame) return;
-    float maxDist = chunkRange(m.fval("item-esp-range"));
+    float maxDist = std::min(chunkRange(m.fval("item-esp-range")), m.fval("item-esp-max-distance"));
+    const float size = 12.f * m.fval("item-esp-scale");
+    int shown = 0;
     bool fill = m.enumVal("item-esp-mode") == "Fill";
     uint32_t col = theme::accent();
     for (auto& e : snap.items) {
       if (e.dead) continue;
-      if (!wantItem(m, e.typeName.empty() ? e.name : e.typeName)) continue;
-      if (snap.self.pos.distTo(e.pos) > maxDist) continue;
+      if (!wantItem(m, e.itemId)) continue;
+      if (snap.self.pos.distTo(e.pos) > maxDist || shown++ >= (int)m.fval("item-esp-limit")) continue;
       Box3 b{Vec3(e.pos.x - 0.2f, e.pos.y - 0.2f, e.pos.z - 0.2f),
              Vec3(e.pos.x + 0.2f, e.pos.y + 0.2f, e.pos.z + 0.2f)};
       Vec2 tl, br;
@@ -1048,10 +1055,10 @@ struct ItemEspB : Behavior {
       if (m.bval("item-esp-show-stack-size") && e.stackCount > 1)
         label += " x" + std::to_string(e.stackCount);
       if (m.bval("item-esp-background")) {
-        Vec2 ts = dl.textSize(label, 12.f);
-        dl.rectFilled(Vec2(tl.x - 4.f, tl.y - 17.f), Vec2(tl.x + ts.x + 4.f, tl.y - 13.f + ts.y), m.cval("item-esp-background-color"), 3.f);
+        Vec2 ts = dl.textSize(label, size);
+        dl.rectFilled(Vec2(tl.x - 4.f, tl.y - size - 5.f), Vec2(tl.x + ts.x + 4.f, tl.y - size - 1.f + ts.y), m.cval("item-esp-background-color"), 3.f);
       }
-      dl.text(Vec2(tl.x, tl.y - 15.f), label, theme::TEXT, 12.f);
+      dl.text(Vec2(tl.x, tl.y - size - 3.f), label, theme::TEXT, size);
     }
   }
 };

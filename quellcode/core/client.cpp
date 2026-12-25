@@ -149,7 +149,50 @@ bool Client::handleMouseButton(int button, bool down) {
   return !swallowNextClick.load();
 }
 
+int Client::renderFlags() {
+  if (inGame() && !worldModulesAvailable_) return 0;
+  std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
+  int f = 0;
+  if (const Module* r = mm_.byId("render-optimizer"); r && r->enabled.load()) {
+    static const std::pair<const char*, int> opts[] = {
+      {"render-optimizer-hurt-cam", NoHurtCam}, {"render-optimizer-fire", NoFire}, {"render-optimizer-particles", NoParticles},
+      {"render-optimizer-background-tint", NoBackgroundTint}, {"render-optimizer-shorten-loading-screen", ShortLoading},
+      {"render-optimizer-no-scoreboard", NoScoreboard}, {"render-optimizer-no-title", NoTitle}, {"render-optimizer-no-hotbar-text", NoHotbarText}};
+    for (auto& o : opts) if (r->bval(o.first)) f |= o.second;
+  }
+  if (mm_.isModuleEnabled("no-bounce")) f |= NoItemBounce;
+  if (mm_.isModuleEnabled("anti-resource-pack")) f |= NoServerPack;
+  return f;
+}
+
+// Whole names only: "Bob" stays untouched inside "Bobby". Same rule as GrinchClient.mask.
+std::string Client::masked(std::string text) const {
+  auto part = [](char c) { return c == '_' || std::isalnum((unsigned char)c); };
+  for (auto& a : aliases) {
+    if (a.first.empty()) continue;
+    for (size_t at = text.find(a.first); at != std::string::npos; ) {
+      size_t end = at + a.first.size();
+      if ((at > 0 && part(text[at - 1])) || (end < text.size() && part(text[end]))) { at = text.find(a.first, end); continue; }
+      text.replace(at, a.first.size(), a.second);
+      at = text.find(a.first, at + a.second.size());
+    }
+  }
+  return text;
+}
+
 // ---------------------------------------------------------------- module control
+// A module that cannot do anything yet because a key is not set says so when it is switched on.
+static const char* missingKey(const Module& m) {
+  auto none = [&](std::initializer_list<const char*> keys) { for (auto k : keys) if (m.kval(k)) return false; return true; };
+  if (m.id == "block-in" && none({"block-in-key"})) return "Key";
+  if (m.id == "instant-shield" && none({"instant-shield-swap-key"})) return "Swap Key";
+  if (m.id == "freelook" && none({"freelook-key"})) return "Key";
+  if (m.id == "auto-soup" && m.enumVal("auto-soup-mode") == "Manual" && none({"auto-soup-key"})) return "Key";
+  if (m.id == "refill" && !m.bval("refill-auto-refill") && none({"refill-refill-key"})) return "Refill key";
+  if (m.id == "cart-refill" && m.enumVal("cart-refill-mode") == "Keybind" && none({"cart-refill-refill-key"})) return "Refill Key";
+  if (m.id == "macros" && none({"macros-projectile", "macros-pearl", "macros-golden-head", "macros-golden-apple", "macros-health-potion"})) return "Pearl";
+  return nullptr;
+}
 void Client::setModuleEnabled(Module* m, bool on) {
   if (!m || m->enabled.load() == on) return;
   if (on && !worldModulesAvailable_ && m->id != "hud") {
@@ -165,6 +208,8 @@ void Client::setModuleEnabled(Module* m, bool on) {
     }
   }
   m->setEnabled(on); // fires behavior onEnable/onDisable
+  if (on)
+    if (const char* key = missingKey(*m)) notify(m->name + ": set \"" + key + "\" in its settings first", theme::ORANGE, 6.f);
   notify(m->name + (on ? " enabled" : " disabled"), on ? theme::accent() : 0xFF777777u, 2.f);
   scheduleSave();
 }
@@ -222,6 +267,8 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
     saveConfig(currentConfig);
   }
 
+  aliases.clear(); // Streamer Mode and Name Hider fill it again below
+
   // World modules locked: only the cosmetic HUD draws, nothing reads or touches the world.
   if (!worldModulesAvailable_) {
     std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
@@ -260,6 +307,10 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
     }
     bh::invq::setActiveModule(nullptr);
 
+    if (!aliases.empty()) { // our own overlays must not show what the game hides
+      dl.text = [this, t = dl.text](Vec2 p, const std::string& s, uint32_t c, float z) { t(p, masked(s), c, z); };
+      dl.textSize = [this, t = dl.textSize](const std::string& s, float z) { return t(masked(s), z); };
+    }
     for (auto& m : mm_.modules)
       if (m->behavior) m->behavior->draw2D(*m, snap_, dl);
     // toasts show even with the HUD off; an enabled HUD can hide them and scales them
@@ -283,7 +334,7 @@ void Client::scheduleSave() {
 void Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
-  j["ui"] = 2;
+  j["ui"] = 3;
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   nlohmann::json jm = nlohmann::json::object();
   for (auto& m : mm_.modules) {
@@ -335,6 +386,23 @@ bool Client::loadConfig(const std::string& name) {
       for (auto& [sid, v] : e["s"].items())
         if (Setting* s = m->find(sid.c_str())) applySettingValue(*s, v);
     if (e.contains("on") && e["on"].is_boolean() && e["on"].get<bool>()) m->setEnabled(true);
+  }
+  // 0.18: these modules did nothing with their old defaults. Values you changed stay.
+  if (!j.contains("ui") || !j["ui"].is_number() || j["ui"].get<int>() < 3) {
+    auto old = [&](const char* mod, const char* id, bool offOnly = false) -> Setting* {
+      Module* m = mm_.byId(mod);
+      return m && !(offOnly && m->enabled.load()) ? m->find(id) : nullptr;
+    };
+    for (auto& p : std::initializer_list<std::pair<const char*, const char*>>{
+           {"target-indicator", "target-indicator-show-indicator"}, {"auto-item", "auto-item-auto-tool"}, {"auto-item", "auto-item-auto-sword"},
+           {"friends", "friends-middle-click-friends"}, {"render-optimizer", "render-optimizer-hurt-cam"},
+           {"render-optimizer", "render-optimizer-fire"}, {"refill", "refill-auto-refill"}})
+      if (Setting* s = old(p.first, p.second)) s->b = true;
+    // speed changes never start by themselves: only while the module is off
+    if (Setting* s = old("timer", "timer-speed", true); s && s->f == 1.f) s->f = 1.2f;
+    if (Setting* s = old("fast-break", "fast-break-multiplier", true); s && s->f == 1.f) s->f = 1.3f;
+    if (Setting* s = old("freelook", "freelook-key"); s && !s->key) s->key = 342; // left Alt
+    if (Setting* s = old("teams", "teams-team-mode"); s && s->i == 0) s->i = 1; // Color
   }
   // profiles from before the redesign: move untouched defaults to the new look
   if (!j.contains("ui"))

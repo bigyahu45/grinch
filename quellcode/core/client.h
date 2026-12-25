@@ -89,6 +89,14 @@ public:
   // should drop the message in that case. Mouse state is tracked either way.
   bool handleMouseButton(int button, bool down);
   // Behaviors call this from onMouseButton to eat the current click.
+  // What the game's own drawing must leave out or change, read by the Fabric hooks after every
+  // frame. Straight from the settings: loading screens and pack requests come before any world.
+  enum RenderFlag { NoHurtCam = 1, NoFire = 2, NoParticles = 4, NoBackgroundTint = 8, ShortLoading = 16,
+                    NoScoreboard = 32, NoTitle = 64, NoHotbarText = 128, NoItemBounce = 256, NoServerPack = 512 };
+  int renderFlags();
+  // names the game must draw differently: {real, shown} (Streamer Mode, Name Hider)
+  std::vector<std::pair<std::string, std::string>> aliases;
+  std::string masked(std::string text) const;
   void swallowClick() { swallowNextClick.store(true); }
   // Last fresh key press (for bind-capture UIs): key code + a bumping sequence number.
   std::atomic<int> lastKey{0};

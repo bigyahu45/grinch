@@ -1,9 +1,9 @@
 {
   "//": "GRINCH JNI manifest. alias -> [Mojang named class, fields, methods, ctors]. 's:' prefix = static member. Validated against 1.21.11 mappings by gen_mc_names.js.",
   "Mc":   ["net.minecraft.client.Minecraft", ["instance","player","level","options","gameMode","screen","hitResult","crosshairPickEntity","window","gui","singleplayerServer","gameRenderer","rightClickDelay","cameraEntity","mouseHandler","deltaTracker","fps","missTime"], ["setCameraEntity","getInstance","startAttack","startUseItem","continueAttack","getSingleplayerServer","getFps","getWindow","setScreen","hasSingleplayerServer","getCameraEntity","getDeltaTracker"], []],
-  "Lp":   ["net.minecraft.client.player.LocalPlayer", ["input","connection","yRotLast","xRotLast"], ["sendPosition"], []],
-  "Cpl":  ["net.minecraft.client.multiplayer.ClientPacketListener", [], ["sendChat", "sendCommand", "getPlayerInfo(Ljava/util/UUID;)"], []],
-  "Pi":   ["net.minecraft.client.multiplayer.PlayerInfo", [], ["getLatency", "getGameMode"], []],
+  "Lp":   ["net.minecraft.client.player.LocalPlayer", ["input","connection","yRotLast","xRotLast"], ["sendPosition","drop"], []],
+  "Cpl":  ["net.minecraft.client.multiplayer.ClientPacketListener", [], ["sendChat", "sendCommand", "getPlayerInfo(Ljava/util/UUID;)", "getOnlinePlayers"], []],
+  "Pi":   ["net.minecraft.client.multiplayer.PlayerInfo", [], ["getLatency", "getGameMode", "getProfile"], []],
   "Gt":   ["net.minecraft.world.level.GameType", [], ["getId"], []],
   "Mfx":  ["net.minecraft.world.effect.MobEffects", ["s:RESISTANCE","s:STRENGTH","s:WEAKNESS"], [], []],
   "Mei":  ["net.minecraft.world.effect.MobEffectInstance", [], ["getAmplifier"], []],

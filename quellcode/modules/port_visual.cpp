@@ -181,7 +181,7 @@ REGISTER_BEHAVIOR(AnimationsB, "animations");
 
 // ==================================================================== Anti Resource Pack
 namespace {
-// SP never gets a server resource-pack prompt; the module exists for parity.
+// The work is in the game's packet handler: Client::renderFlags -> GrinchPackHook.
 struct AntiResourcePackB : Behavior {};
 REGISTER_BEHAVIOR(AntiResourcePackB, "anti-resource-pack");
 } // namespace
@@ -339,8 +339,7 @@ REGISTER_BEHAVIOR(JumpCirclesB, "jump-circles");
 
 // ==================================================================== No Bounce
 namespace {
-// the reference cancels the first-person hand bob while crystal modules swap; that's
-// model-layer. The swap logic itself lives in the combat behaviors.
+// The hop an item makes in the hotbar when it is picked up: Client::renderFlags -> GrinchItemHook.
 struct NoBounceB : Behavior {};
 REGISTER_BEHAVIOR(NoBounceB, "no-bounce");
 } // namespace

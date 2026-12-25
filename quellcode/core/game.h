@@ -44,6 +44,7 @@ struct EntityInfo {
   bool friend_ = false, teammate = false, bot = false;
   uint32_t teamColor = 0xFFFFFFFF;
   int stackCount = 1;      // item entities
+  std::string itemId;      // item entities: registry name of the item, independent of the language
   int glowTime = 0;
   int id = 0;              // entity network id
   float distance = 0;      // distance to camera (filled by snapshot builder)
@@ -81,6 +82,7 @@ struct ItemStackInfo {
 };
 
 struct PlayerInfo {
+  std::string name;
   Vec3 pos, prevPos, eye, velocity;
   float yaw = 0, pitch = 0;
   float health = 20, maxHealth = 20, absorption = 0, armor = 0;
@@ -224,6 +226,9 @@ public:
   virtual void scaleVelocity(float fx, float fy, float fz) {}  // Velocity: multiply current motion
   // Speeds are in tens of blocks per second. Returns true while the camera is active.
   virtual bool setFreecam(bool on, float speed = 0.f, float vertical = 0.f, bool freezeBody = true) { return false; }
+  // Freelook: the mouse turns the camera around the body until switched off. false: unsupported.
+  virtual bool setFreelook(bool on, float distance = 1.f, bool clip = false, bool thirdPerson = true, bool restrictPitch = true) { return false; }
+  virtual std::vector<std::string> onlinePlayers() { return {}; } // tab-list names
   virtual void setReach(float blocks) {}                        // Reach: entity_interaction_range base
   virtual void setNametagsVisible(bool visible) {}             // Name Tags: hide vanilla tags
   virtual void openChat() {}                                   // the empty chat input

@@ -5,13 +5,13 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.17-release.jar` – normal benutzen
-  - `grinch-0.17-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.18-release.jar` – normal benutzen
+  - `grinch-0.18-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 
-**Neueste Version: 0.17**
+**Neueste Version: 0.18**
 
-Diagnose: Die Mod schreibt `[Grinch 0.17] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.18] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -43,6 +43,15 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 0.16: Die Sperre für Welt-Module gilt jetzt im Client-Kern und nicht nur im Menü. Damit läuft auch der Test `activity_ui_config` durch.
 
 0.17: Das Modul „Chat“ blockiert den Chat nicht mehr (es hatte die Minecraft-Option „Chat: Ausgeblendet“ gesetzt, die auch nach einem Absturz blieb). Eigene Chatzeilen erscheinen wieder, in richtiger Reihenfolge, und blenden aus. Die Zusatztaste öffnet den Chat.
+
+0.18: Module, die eingeschaltet nichts oder das Falsche taten, repariert. Alle 141 Module liefen dafür einzeln im Einzelspieler mit einem zweiten Spieler (Carpet).
+- Anker, Kristalle, Karren: Blockabfragen erkennen Anker, Obsidian usw. wieder. Auto Obby Crystal, Auto Anchor, Safe Anchor, Double Anchor, Anchor/Cart Pearl Catch, Auto Cart, Cart Refill und Cart Stealer arbeiten.
+- Bewegung: Strafe, Auto Loot und Freelook (Ersatzmodus) hatten links und rechts vertauscht. Freelook dreht nur noch die Kamera.
+- Inventar: Auto Elytra legt die Elytra an und startet. Auto Soup isst und wirft nur leere Schüsseln weg. Auto Tool und Fast Break nehmen den Block im Fadenkreuz.
+- Anzeige: Render Optimizer (Hurt Cam, Feuer, Partikel, GUI-Hintergrund, Scoreboard, Titel, Hotbar-Text, Ladebildschirm), No Bounce, Anti Resource Pack, Streamer Mode, Name Hider und Item ESP sind angeschlossen.
+- Misplace verschob in die falsche Richtung.
+- Neue Standardwerte, weil die alten das Modul wirkungslos machten: Target Indicator, Auto Item (Tool, Sword), Friends (Mittelklick), Render Optimizer (Hurt Cam, Feuer), Refill, Timer 1.2, Fast Break 1.3, Freelook auf Alt links, Teams auf „Color“. Gespeicherte Profile werden einmal angepasst. Fehlt einem Modul eine Taste, sagt es das beim Einschalten.
+- Nicht im Spiel geprüft: Anti Resource Pack (braucht einen Server mit Paket). Rund 180 Untereinstellungen haben noch keine Wirkung.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

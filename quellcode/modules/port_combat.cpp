@@ -980,7 +980,8 @@ struct KillAuraB : Behavior {
       const EntityInfo* p = tgt::primary(s);
       if (p && (!playersOnly || p->kind == EntKind::Player) && eyeToBox(s, *p) <= reach &&
           (fov >= 360.f || s.camera().angleTo(p->pos) <= fov * 0.5f)) t = p;
-      else t = bestTarget(s, playersOnly ? "Players" : "", reach, fov >= 360.f ? 360.f : fov * 0.5f, true, 0); // fov = whole cone
+      else t = bestTarget(s, playersOnly ? "Players" : "", reach + 2.f, fov >= 360.f ? 360.f : fov * 0.5f, true, 0); // fov = whole cone
+      if (t && eyeToBox(s, *t) > reach) t = nullptr; // bestTarget measures to the feet, reach is to the box
       target_ = t ? t->handle : 0;
       if (target_ != prevTarget || sticky) acquiredMs_ = target_ != prevTarget ? nowMs() : acquiredMs_;
     }

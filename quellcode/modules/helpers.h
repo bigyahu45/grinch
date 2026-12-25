@@ -126,6 +126,11 @@ struct KeyEdge {
 // Distance from our eye to an entity's box (0 when we can't see the box center).
 inline float distTo(const GameSnapshot& s, const EntityInfo& e) { return s.self.eye.distTo(effPos(s, e)); }
 
+inline bool healName(const std::string& shown) { return contains(shown, "heal") || contains(shown, "heil"); } // English, German
+
+// Registry name of the first block along the look ray ("" = none within reach).
+std::string lookedAtBlock(Game& g, const GameSnapshot& s, float reach = 4.5f);
+
 // Block registry names commonly referenced (block-esp, bed plates, tools).
 extern const std::vector<std::string> kBedBlocks;
 
