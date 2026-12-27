@@ -1419,11 +1419,41 @@ namespace {
 struct AutoCartB : Behavior {
   KeyEdge trigger_, overload_;
   Timer step_, odelay_;
-  int stage_ = 0; // 0 idle, 1 placed, 2 swapped back
+  int stage_ = 0; // 0 idle, 1 placed
+  bool aimed_ = false; Vec3 aim_; // where the drawn bow would hit, for the highlight
+  uint64_t bowBackAt_ = 0;
   uint64_t drawnAt_ = 0, want_ = 0; // bow drawn since, placing until
   Vec3 spot_;
   int stacked_ = 0;
-  void onEnable(Module&) override { stage_ = 0; stacked_ = 0; drawnAt_ = want_ = 0; }
+  void onEnable(Module&) override { stage_ = 0; stacked_ = 0; drawnAt_ = want_ = bowBackAt_ = 0; aimed_ = false; }
+  static float bowPower(float charge) { return charge * charge + charge * 2.f; } // blocks per tick
+  // does an arrow shot like this pass through p?
+  static bool arrowHits(const Vec3& eye, float yaw, float pitch, float power, const Vec3& p) {
+    Vec3 a = eye - Vec3(0, .1f, 0), v = mcLookDir(yaw, pitch) * power;
+    for (int i = 0; i < 60; i++) {
+      Vec3 b = a + v, ab = b - a;
+      float t = std::clamp((p - a).dot(ab) / std::max(1e-6f, ab.dot(ab)), 0.f, 1.f);
+      if ((a + ab * t).distTo(p) < .45f) return true;
+      a = b; v = v * .99f; v.y -= .05f;
+    }
+    return false;
+  }
+  // Auto Hit Placed: with the bow drawn, turn it onto the closest TNT cart (Silent Aim off) and let
+  // go once it is charged and would hit. A bow shoots where you look, so Silent Aim cannot turn it.
+  void hitPlaced(Module& m, Game& g, const GameSnapshot& s, float charge) {
+    const EntityInfo* cart = findNamed(s, "tnt_minecart", m.fval("auto-cart-auto-hit-range"));
+    if (!cart) return;
+    const Vec3 at = cart->pos + Vec3(0, .35f, 0);
+    if (rayBlocked(g, s.self.eye, at)) return;
+    const float power = bowPower(charge);
+    if (!m.bval("auto-cart-silent-aim")) {
+      float yaw, pitch; anglesTo(s.self.eye, at, yaw, pitch);
+      for (float up = 0.f; up <= 45.f; up += .5f)
+        if (arrowHits(s.self.eye, yaw, pitch - up, power, at)) { rot::write(yaw, pitch - up, rot::Prio::Combat); break; }
+    }
+    if (charge * 20.f >= m.fval("auto-cart-auto-hit-min-charge") && arrowHits(s.self.eye, s.self.yaw, s.self.pitch, power, at))
+      g.setKey(keys::K_MOUSE_RIGHT, false);
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -1436,12 +1466,17 @@ struct AutoCartB : Behavior {
     if (drawing && !drawnAt_) drawnAt_ = nowMs();
     float charge = drawnAt_ ? std::min(1.f, (nowMs() - drawnAt_) / 1000.f) : 0.f;
     bool shot = !drawing && drawnAt_ && holdingBow(s) && charge * 20.f >= m.fval("auto-cart-min-charge");
+    aimed_ = false;
+    if (drawing && m.enumVal("auto-cart-place-mode") == "Trajectory") {
+      Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * bowPower(charge), 0.05f, 0.f, 100, &aimed_);
+      aim_ = blockCoord(land + Vec3(0, .05f, 0));
+    } else if (drawing) aimed_ = lookPlaceCell(g, s, aim_);
+    if (drawing && m.bval("auto-cart-auto-hit-placed")) hitPlaced(m, g, s, charge);
     if (!drawing) drawnAt_ = 0;
     if (((shot && m.bval("auto-cart-on-bow-shot")) || trig || (hold && stage_ == 0)) && !want_) {
       bool ok = false;
       if (m.enumVal("auto-cart-place-mode") == "Trajectory" && shot) {
-        float power = (charge * charge + charge * 2.f) / 3.f * 3.f;
-        Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * power, 0.05f, 0.f, 100, &ok);
+        Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * bowPower(charge), 0.05f, 0.f, 100, &ok);
         spot_ = blockCoord(land + Vec3(0, .05f, 0));
       } else ok = lookPlaceCell(g, s, spot_);
       // rails need a floor and an arm's length
@@ -1454,43 +1489,31 @@ struct AutoCartB : Behavior {
       if (nowMs() > want_ || !airAt(g, spot_)) want_ = 0;
       else if (placeRailCart(g, s.self, spot_, 0)) {
         // the shared hold remembers the pre-rail slot: release() puts the bow back
-        if (m.bval("auto-cart-switch-back-to-bow")) invq::release(g, s.self);
-        else invq::keep();
-        stage_ = 1; want_ = 0; step_.reset();
+        if (!m.bval("auto-cart-switch-back-to-bow")) invq::keep();
+        else bowBackAt_ = nowMs() + (uint64_t)(m.fval("auto-cart-bow-back-delay") * 50.f);
+        stage_ = 1; stacked_ = 1; want_ = 0; step_.reset(); odelay_.reset();
       }
     }
-    // overload stacking
-    if (hold && stage_ == 1 && odelay_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) {
-      if (airAt(g, spot_)) {
+    if (bowBackAt_ && nowMs() >= bowBackAt_) { invq::release(g, s.self); bowBackAt_ = 0; }
+    // overload: more carts onto the same rail while the bind is held
+    if (stage_ == 1 && !want_) {
+      if (!contains(itemAt(g, spot_), "rail") || (!hold && step_.elapsed(3000))) stage_ = 0; // blown up, or done with it
+      else if (hold && stacked_ < (int)m.fval("auto-cart-overload") && odelay_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) {
         Swapper cart;
         if (cart.swapTo(g, s.self, "tnt_minecart") || holdingLike(s.self, "tnt_minecart")) {
           useOnTop(g, spot_);
           stacked_++;
-          if (stacked_ >= (int)m.fval("auto-cart-overload")) stacked_ = 0;
           odelay_.reset();
+          if (m.bval("auto-cart-switch-back-to-bow")) bowBackAt_ = nowMs();
         }
       }
     }
-    // auto-hit placed carts
-    if (!m.bval("auto-cart-auto-hit-placed")) return;
-    const EntityInfo* cart = findNamed(s, "minecart", m.fval("auto-cart-auto-hit-range"));
-    if (!cart) return;
-    if (s.self.eye.distTo(cart->pos) > 3.5f) return; // a hit from further away does nothing
-    if (!step_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) return;
-    Vec3 p = aimPoint(s, *cart, true);
-    float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
-    bool silent = m.bval("auto-cart-silent-aim");
-    if (silent && !silentFovOk(s, yaw, m.fval("auto-cart-silent-aim-fov"))) return; // outside the Silent Aim FOV: not this tick
-    aimAction(yaw, pitch);
-    g.attack(cart->handle);
-    registerAttack(cart->handle);
-    if (silent) silentRestore(s); // silent: the camera never moved
-    step_.reset();
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !m.bval("auto-cart-render-path") || stage_ != 1) return;
+    if (!m.enabled.load() || !m.bval("auto-cart-render-path") || (stage_ != 1 && !aimed_)) return;
     Vec2 a;
-    if (w2s(s, Vec3(spot_.x + .5f, spot_.y + .5f, spot_.z + .5f), a)) {
+    const Vec3& at = aimed_ ? aim_ : spot_;
+    if (w2s(s, Vec3(at.x + .5f, at.y + .5f, at.z + .5f), a)) {
       dl.rectOutline(Vec2(a.x - 10, a.y - 10), Vec2(a.x + 10, a.y + 10), m.cval("auto-cart-render-color"), 1.5f, 3.f);
       dl.text(Vec2(a.x + 12, a.y - 8), "cart", m.cval("auto-cart-render-color"), 13.f);
     }
