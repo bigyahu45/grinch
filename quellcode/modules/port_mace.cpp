@@ -410,7 +410,7 @@ struct MacePredictionB : Behavior {
       std::vector<Vec3> pts;
       pts.push_back(p);
       for (int i = 0; i < maxT; i++) {
-        v.y -= 0.08f; // player gravity
+        v = Vec3(v.x * 0.91f, (v.y - 0.08f) * 0.98f, v.z * 0.91f); // a falling player: gravity, then drag
         p = p + v;
         pts.push_back(p);
         if (Game* g = client().game(); g && g->blockAt(Vec3(p.x, p.y - 0.1f, p.z))) break;
