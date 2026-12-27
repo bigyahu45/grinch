@@ -635,16 +635,17 @@ struct FastExpB : Behavior {
   Swapper sw_;
   int invSlot_ = -1, invHot_ = -1;
   void onDisable(Module& m) override {
-    if (Game* g = client().game()) {
-      sw_.back(*g, client().snap().self);
-      if (invSlot_ >= 0) g->clickSlot(invSlot_, invHot_, "SWAP");
-    }
+    if (Game* g = client().game()) finish(m, *g, client().snap().self);
+  }
+  void finish(Module& m, Game& g, const PlayerInfo& p) {
+    bool back = m.bval("fast-exp-swap-back");
+    sw_.finish(g, p, back);
+    if (invSlot_ >= 0 && back) g.clickSlot(invSlot_, invHot_, "SWAP");
     invSlot_ = -1; invHot_ = -1;
-    (void)m;
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || s.onScreen || client().gameplayPaused()) return;
 
     bool holding = contains(lower(s.self.heldName), "experience_bottle");
     std::string mode = m.enumVal("fast-exp-mode");
@@ -660,7 +661,13 @@ struct FastExpB : Behavior {
         int inv = -1;
         for (int j = 0; j < 27; j++)
           if (!s.self.mainInv[j].empty && contains(lower(s.self.mainInv[j].itemName), "experience_bottle")) { inv = j; break; }
-        if (inv < 0 || !m.bval("fast-exp-from-inventory")) return;
+        if (hotbarFind(s.self, "experience_bottle") >= 0) return; // another module just switched: next tick
+        if (inv < 0 || !m.bval("fast-exp-from-inventory")) { finish(m, g, s.self); return; } // all used up
+        if (invSlot_ >= 0) { // the next stack goes into the same slot, the item parked there comes along
+          g.clickSlot(inv + 9, invHot_, "SWAP");
+          step_.reset();
+          return;
+        }
         invSlot_ = 9 + inv; invHot_ = s.self.hotbarIndex; // invSlot_ = menu slot
         swapToHotbar(g, invSlot_, s.self.hotbarIndex);
       }
