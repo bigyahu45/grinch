@@ -313,6 +313,10 @@ static void colorPicker(Setting& s) {
 static void settingLabel(ImVec2 p, float maxW, float h, const std::string& label, const std::string& tip) {
   bool cut = false;
   std::string shown = fit(g_fSmall, label, maxW, &cut);
+#ifdef GRINCH_TRACE
+  static std::string told; // each cut label once
+  if (cut && told.find("|" + label + "|") == std::string::npos) { told += "|" + label + "|"; dlogf("LOG cut label: %s -> %s", label.c_str(), shown.c_str()); }
+#endif
   text(ImGui::GetWindowDrawList(), g_fSmall, { p.x, midY(g_fSmall, p.y, h) }, kDim, shown.c_str());
   ImGui::SetCursorScreenPos(p);
   ImGui::Dummy({ std::max(1.f, maxW), h });
@@ -914,6 +918,19 @@ static void macroEditor(Macro& m, float w) {
   if (changed) client().scheduleSave();
 }
 
+#ifdef GRINCH_TRACE
+static float g_debugScroll = -1.f, g_debugScrollMax = 0.f;
+void debugSelect(const std::string& id) {
+  if (Module* m = client().mm().byId(id.c_str())) {
+    g_page = id == "friends" ? PFriends : id == "macros" ? PMacros : m->category == Category::Options ? PSettings : (int)m->category;
+    g_sel[g_page] = id;
+    g_debugScroll = 0.f;
+    g_detail = true;
+    client().setMenuOpen(true);
+  }
+}
+float debugScroll(float y) { g_debugScroll = y; return g_debugScrollMax; }
+#endif
 static void drawInspector(ImVec2 p, float w, float h, const std::string& id, bool back) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   Module* m = client().mm().byId(id.c_str());
@@ -961,6 +978,10 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   y += 10.f;
   ImGui::SetCursorScreenPos({ x, y });
   ImGui::BeginChild("##settings", { cw + 14.f, p.y + h - y - 12.f });
+#ifdef GRINCH_TRACE
+  if (g_debugScroll >= 0.f) { ImGui::SetScrollY(g_debugScroll); g_debugScroll = -1.f; }
+  g_debugScrollMax = ImGui::GetScrollMaxY();
+#endif
   if (macro) macroEditor(*macro, cw);
   else if (appearance) appearanceRows(cw);
   else {
