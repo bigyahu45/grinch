@@ -875,6 +875,8 @@ struct PlayerEspB : Behavior {
       if (e.friend_) col = m.cval("player-esp-friend-color");
       const uint32_t low = custom && !e.friend_ && m.bval("player-esp-features-gradient") ? m.cval("player-esp-gradient-color") : col;
       Box3 b = entBox(e, 0.f);
+      b.mn = b.mn + (p - e.pos); // follow Misplace and Backtrack
+      b.mx = b.mx + (p - e.pos);
 
       if (boxOn) {
         if (mode == "3D outline") {
