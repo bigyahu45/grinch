@@ -1101,12 +1101,8 @@ REGISTER_BEHAVIOR(NoMissDelayB, "no-miss-delay");
 // ==================================================================== Predict Double Hand
 namespace {
 struct PredictDoubleHandB : Behavior {
-  bool out_ = false;              // totem currently mainhanded
-  int prevSlot_ = -1;             // hotbar restore
-  int invSlot_ = -1, invHot_ = -1; // inventory SWAP pair
+  Borrowed totem_;                // totem currently mainhanded
   uint64_t restoreAt_ = 0;
-
-  void onEnable(Module& m) override { out_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; restoreAt_ = 0; (void)m; }
 
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
@@ -1128,35 +1124,17 @@ struct PredictDoubleHandB : Behavior {
 
     if (threat) {
       restoreAt_ = 0; // a fresh threat cancels any pending restore
-      if (!out_) {
-        int slot = hotbarFind(s.self, "totem");
-        if (slot >= 0) {
-          prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-          invq::hold(g, s.self, slot, 3600000, this); // held until the threat clears
-          out_ = true;
-        } else {
-          int inv = invFind(s.self, "totem");
-          if (inv >= 0) {
-            invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-            swapToHotbar(g, inv, s.self.hotbarIndex);
-            out_ = true;
-          }
-        }
-      }
-    } else if (out_) {
+      if (!totem_.out) totem_.take(g, s, "totem", true); // held until the threat clears
+    } else if (totem_.out) {
       // threat clear: swap back after the randomized re-swap delay.
       if (!restoreAt_) restoreAt_ = nowMs() + rangeMs(m, "predict-double-hand-re-swap-delay");
-      else if (nowMs() >= restoreAt_) {
-        if (prevSlot_ >= 0) invq::release(g, s.self);
-        else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-        prevSlot_ = -1; invSlot_ = -1; invHot_ = -1;
-        out_ = false; restoreAt_ = 0;
-      }
+      else if (nowMs() >= restoreAt_ && totem_.back(g, s)) restoreAt_ = 0;
     }
   }
-  void onDisable(Module& m) override {
-    out_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; restoreAt_ = 0;
-    (void)m;
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) totem_.back(*g, client().snap());
+    totem_ = {};
+    restoreAt_ = 0;
   }
 };
 REGISTER_BEHAVIOR(PredictDoubleHandB, "predict-double-hand");
