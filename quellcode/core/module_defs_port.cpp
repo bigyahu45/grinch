@@ -525,9 +525,9 @@ void register_port_modules(ModuleManager& mm) {
   }));
   mm.add(Module("jump-circles", "Jump Circles", "Draws circles when players jump", Category::Visual, Behavior::create("jump-circles"), {
   Setting::Bool("jump-circles-self-only", "Self Only", false, "Spawns circles on your own jumps only."),
-  Setting::Float("jump-circles-max-radius", "Max Radius", 1.0f, 0.2f, 5.0f, 1.0f, 0, "Grows the circle to this final radius (blocks)."),
+  Setting::Float("jump-circles-max-radius", "Max Radius", 1.0f, 0.2f, 5.0f, 0.1f, 1, "Grows the circle to this final radius (blocks)."),
   Setting::Float("jump-circles-duration", "Duration", 1200.0f, 200.0f, 4000.0f, 1.0f, 0, "Keeps each circle visible this long (ms)."),
-  Setting::Float("jump-circles-thickness", "Thickness", 0.02f, 0.005f, 0.1f, 0.05f, 2, "Sets ring thickness (blocks)."),
+  Setting::Float("jump-circles-thickness", "Thickness", 0.02f, 0.005f, 0.1f, 0.005f, 3, "Sets ring thickness (blocks)."),
   Setting::Float("jump-circles-glow-distance", "Glow Distance", 0.15f, 0.0f, 0.5f, 0.05f, 2, "Bleeds the glow halo this far outward (blocks)."),
   Setting::Bool("jump-circles-theme-color", "Theme Color", true, "Uses the menu theme color."),
   Setting::Color("jump-circles-color", "Color", 0xFF8376FCu, "Sets the circle color when not using the theme."),

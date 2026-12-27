@@ -252,24 +252,23 @@ struct JumpCirclesB : Behavior {
   struct Ring { Vec3 at; uint64_t born; };
   std::vector<Ring> rings_;
   std::unordered_map<uint64_t, bool> wasGround_;
+  bool selfGround_ = false;
 
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !s.inGame) { rings_.clear(); wasGround_.clear(); return; }
+    if (!m.enabled.load() || !s.inGame) { rings_.clear(); wasGround_.clear(); selfGround_ = false; return; }
     uint64_t now = nowMs();
     float duration = m.fval("jump-circles-duration");
 
     // spawn: ground -> air transitions
     bool selfOnly = m.bval("jump-circles-self-only");
-    if (selfOnly) {
-      static bool selfGround = true;
-      if (selfGround && !s.self.onGround) rings_.push_back({s.self.pos, now});
-      selfGround = s.self.onGround;
-    } else {
+    if (selfGround_ && !s.self.onGround) rings_.push_back({s.self.prevPos, now});
+    selfGround_ = s.self.onGround;
+    if (!selfOnly) {
       for (auto& e : s.entities) {
         if (e.kind != EntKind::Player || e.dead) continue;
         if (!isEnemyOf(s, e, true)) continue;
         bool& was = wasGround_[e.handle];
-        if (was && !e.onGround) rings_.push_back({e.pos, now});
+        if (was && !e.onGround) rings_.push_back({e.prevPos, now});
         was = e.onGround;
       }
       if (wasGround_.size() > 128) wasGround_.clear();
