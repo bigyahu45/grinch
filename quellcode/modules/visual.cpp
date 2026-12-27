@@ -1364,16 +1364,19 @@ struct TracersB : Behavior {
         col = lerpColor(col, theme::WHITE, t * 0.7f);
       }
 
-      if (!vis) continue;
+      if (!vis) { // behind us: point to the edge of the screen on that side
+        Vec2 c((float)snap.windowW * 0.5f, (float)snap.windowH * 0.5f);
+        sp = c + snap.camera().towards(p) * c.length();
+      }
       if (mode == "Line") {
         dl.line(from, sp, withAlpha(col, 0xB0), 1.2f);
       } else if (mode == "Arrow") {
         Vec2 dir = sp - from;
         if (dir.length() > 40.f) dir = dir.normalized() * 40.f;
         Vec2 tip = from + dir;
-        Vec2 perp(-dir.y, dir.x);
-        float s = 8.f + scale * 8.f;
-        Vec2 base = from + dir * 0.6f;
+        Vec2 perp = dir.perp().normalized();
+        float s = 12.f + scale * 12.f;
+        Vec2 base = from + dir * 0.35f; // longer than wide, or the direction is lost
         dl.line(tip, base + perp * (s * 0.5f), col, 2.f);
         dl.line(tip, base - perp * (s * 0.5f), col, 2.f);
         dl.line(base + perp * (s * 0.5f), base - perp * (s * 0.5f), col, 1.f);
