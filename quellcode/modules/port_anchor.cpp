@@ -765,7 +765,7 @@ struct AnchorPearlCatchB : Behavior {
       if (!hit) return;
       if (s.self.pos.distTo(landing_) > m.fval("anchor-pearl-catch-scan-range")) return;
       anchor_ = blockCoord(landing_ + Vec3(0, .05f, 0)); // the hit point lies exactly on the floor
-      if (!airAt(g, anchor_)) return;
+      if (!airAt(g, anchor_) || !inUseReach(s, anchor_)) return;
       float dmg = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastPoint(landing_));
       if (dmg < m.fval("anchor-pearl-catch-min-damage")) return;
       float self = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastSelf(s));
@@ -1480,7 +1480,7 @@ struct CartPearlCatchB : Behavior {
         float self = blastDamage(g, s, land, 4.f, blastSelf(s));
         if (self > m.fval("cart-pearl-catch-max-self-damage")) continue;
         pearl_ = e.handle; landing_ = land; spot_ = blockCoord(land + Vec3(0, .05f, 0));
-        if (!airAt(g, spot_)) continue;
+        if (!airAt(g, spot_) || !inUseReach(s, spot_)) continue;
         phase_ = Place; step_.reset();
         break;
       }
