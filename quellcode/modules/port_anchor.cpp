@@ -3,6 +3,7 @@
 // Mechanics follow the deobfuscated Java: randomized delay ranges per action,
 // hotbar swap + swap-back around each step, damage-gated detonation.
 #include "modules/port_helpers.h"
+#include "modules/own_liquids.h"
 #include <cmath>
 #include <map>
 #include <set>
@@ -1882,13 +1883,15 @@ struct AntiWebB : Behavior {
   Timer step_;
   bool scoop_ = false;
   Swapper sw_;
-  uint64_t giveUpAt_ = 0;
+  uint64_t giveUpAt_ = 0, scoopAt_ = 0;
   void done(Module& m, Game& g, const GameSnapshot& s) { scoop_ = false; sw_.finish(g, s.self, m.bval("anti-web-swap-back")); }
   void onDisable(Module&) override { if (Game* g = client().game(); g && scoop_) sw_.back(*g, client().snap().self); scoop_ = false; }
   // A bucket ignores the clicked block and aims along the player's rotation.
-  void bucket(Game& g, const GameSnapshot& s, bool legit) {
+  void bucket(Game& g, const GameSnapshot& s, bool legit, const Vec3* at = nullptr) {
     if (legit) { g.useItem(); return; }
-    aimAction(s.self.yaw, 89.9f);
+    float yaw = s.self.yaw, pitch = 89.9f;
+    if (at) anglesTo(s.self.eye, *at + Vec3(.5f, .5f, .5f), yaw, pitch);
+    aimAction(yaw, pitch);
     g.useItem();
     silentRestore(s);
   }
@@ -1898,7 +1901,17 @@ struct AntiWebB : Behavior {
     bool legit = m.enumVal("anti-web-mode") == "Legit";
     if (scoop_) { // the water has washed the web away: take it back
       if (nowMs() > giveUpAt_ || !isId(s.self.heldName, "bucket")) { done(m, g, s); return; }
-      bucket(g, s, legit);
+      if (nowMs() < scoopAt_) return; // let the water flow first
+      // our source: with a web at head height it lands beside or above us, not at our feet
+      const Vec3 me = blockCoord(s.self.pos);
+      Vec3 src;
+      float best = 1e9f;
+      for (int y = 3; y >= -1; y--) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+        Vec3 c = me + Vec3((float)x, (float)y, (float)z);
+        float d = s.self.eye.distTo(c + Vec3(.5f, .5f, .5f));
+        if (d < best && liquids::sourceAt(g, (int)c.x, (int)c.y, (int)c.z) == liquids::Water && liquids::ownAge(g, (int)c.x, (int)c.y, (int)c.z) >= 0) { best = d; src = c; }
+      }
+      bucket(g, s, legit, best < 1e8f ? &src : nullptr);
       step_.reset();
       return;
     }
@@ -1915,7 +1928,8 @@ struct AntiWebB : Behavior {
     bucket(g, s, legit);
     scoop_ = true;
     giveUpAt_ = nowMs() + 1500;
-    step_.t0 = nowMs() + 150; // let the water flow first
+    scoopAt_ = nowMs() + 150;
+    step_.reset();
   }
 };
 REGISTER_BEHAVIOR(AntiWebB, "anti-web");
