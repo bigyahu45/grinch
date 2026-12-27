@@ -477,12 +477,18 @@ struct AimAssistB : Behavior {
   uint64_t acquiredMs_ = 0; // when the current target was acquired (reaction delay)
   float lastYaw_ = 0, lastPitch_ = 0;
   bool haveLast_ = false;
-  bool visible(Game& game, const Vec3& from, const Vec3& to) {
-    for (int i = 1; i <= 4; i++) {
-      Vec3 p = from + (to - from) * (i / 5.f);
-      if (game.blockAt(p)) return false;
+  // does the crosshair point at its hitbox?
+  static bool onHitbox(const GameSnapshot& s, const EntityInfo& e) {
+    const Box3 b = entBox(e, 0.f);
+    const Vec3 d = mcLookDir(s.self.yaw, s.self.pitch), &o = s.self.eye;
+    const float mn[3] = {b.mn.x, b.mn.y, b.mn.z}, mx[3] = {b.mx.x, b.mx.y, b.mx.z}, dd[3] = {d.x, d.y, d.z}, oo[3] = {o.x, o.y, o.z};
+    float t0 = 0.f, t1 = 1e9f;
+    for (int i = 0; i < 3; i++) {
+      const float v = std::abs(dd[i]) < 1e-6f ? 1e-6f : dd[i];
+      const float a = (mn[i] - oo[i]) / v, c = (mx[i] - oo[i]) / v;
+      t0 = std::max(t0, std::min(a, c)); t1 = std::min(t1, std::max(a, c));
     }
-    return true;
+    return t0 <= t1;
   }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { lockedHandle_ = 0; haveLast_ = false; return; }
@@ -522,7 +528,7 @@ struct AimAssistB : Behavior {
     float ang = snap.camera().angleTo(effPos(snap, *t));
     float minFov = m.fval("aim-assist-min-fov");
     if (minFov > 0.f && ang < minFov) return; // already aimed there
-    if (m.bval("aim-assist-stop-on-hitbox") && ang < 1.5f) return; // crosshair on the hitbox: freeze
+    if (m.bval("aim-assist-stop-on-hitbox") && onHitbox(snap, *t)) return; // crosshair on the hitbox: freeze
     if (m.bval("aim-assist-disable-in-range") && distTo(snap, *t) <= reachLimit()) return;
     // only-on-rotate (default on): assist the player's own turning, never hold a
     // motionless view hostage -- a still view is left alone so you can look away.
@@ -530,9 +536,7 @@ struct AimAssistB : Behavior {
     Vec3 tp = aimPoint(snap, *t, m.enumVal("aim-assist-target-mode") == "Adaptive");
     // predict movement: lead the target by its per-tick velocity, scaled by ping-ish multiply
     if (m.bval("aim-assist-predict-movement")) tp = tp + (t->pos - t->prevPos) * m.fval("aim-assist-predict-multiply");
-    // through-walls relaxes the visibility check
-    bool visCheck = m.bval("aim-assist-visibility-check") && !m.bval("aim-assist-through-walls");
-    if (visCheck && !visible(game, snap.self.eye, tp)) return;
+    if (!m.bval("aim-assist-through-walls") && pfx::rayBlocked(game, snap.self.eye, tp)) return;
 
     float tyaw = 0, tpitch = 0;
     anglesTo(snap.self.eye, tp, tyaw, tpitch);
