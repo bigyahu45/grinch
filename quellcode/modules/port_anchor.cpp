@@ -313,60 +313,93 @@ struct AnchorMacroB : Behavior {
   Timer step_;
   enum Phase { Idle, Place, Charge, Boom } phase_ = Idle;
   Vec3 anchor_;
-  int prevSlot_ = -1;
+  bool byKey_ = false; // this one was started with Place Bind
   void onEnable(Module&) override { phase_ = Idle; step_.reset(); }
+  // the anchor under the crosshair
+  static bool lookAnchor(Game& g, const GameSnapshot& s, Vec3& out) {
+    Vec3 dir = mcLookDir(s.self.yaw, s.self.pitch), prev(0, 1e9f, 0);
+    for (float t = 0.05f; t <= 4.5f; t += 0.05f) {
+      Vec3 c = blockCoord(s.self.eye + dir * t);
+      if (c.x == prev.x && c.y == prev.y && c.z == prev.z) continue;
+      prev = c;
+      if (solidAt(g, c)) { out = c; return anchorAt(g, c); }
+    }
+    return false;
+  }
+  // Item for a step. None: waits until you hold it; Swap / Silent: switches to it.
+  // 1 ready, 0 not yet, -1 there is none
+  static int ready(Module& m, Game& g, const GameSnapshot& s, const char* setting, const char* item, Swapper& sw) {
+    if (m.enumVal(setting) == "None") return holdingLike(s.self, item) ? 1 : 0;
+    if (hotbarFind(s.self, item) < 0) return -1;
+    return sw.swapTo(g, s.self, item) ? 1 : 0;
+  }
+  static void finish(Module& m, Game& g, const GameSnapshot& s, const char* setting, const char* backSetting, Swapper& sw) {
+    sw.finish(g, s.self, m.enumVal(setting) == "Silent" || m.bval(backSetting)); // Silent: back in the same tick
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
+    trackManualAnchors(g, s);
     int bind = m.kval("anchor-macro-place-bind");
-    bool wantPlace = m.bval("anchor-macro-place") &&
-                    (bind == 0 ? true : place_.pressed(bind));
+    bool pressed = bind && place_.pressed(bind);
     if (phase_ == Idle) {
-      if (!wantPlace) return;
       Vec3 cell;
-      if (!lookPlaceCell(g, s, cell)) return;
-      anchor_ = cell;
+      if (lookAnchor(g, s, cell)) { // one that stands already: charge and explode it
+        if (m.bval("anchor-macro-only-own-anchors") && !isOwnAnchor(cell)) return;
+        if (chargeOf(g, cell) > 0) phase_ = Boom;
+        else if (m.bval("anchor-macro-glowstone") && !m.bval("anchor-macro-only-on-place-bind")) phase_ = Charge;
+        else return;
+        anchor_ = cell; byKey_ = false; step_.reset();
+        return;
+      }
+      if (!m.bval("anchor-macro-place") || !(bind == 0 || pressed)) return;
+      if (!lookPlaceCell(g, s, cell) || cellHasPlayer(s, cell)) return;
+      anchor_ = cell; byKey_ = pressed;
       phase_ = Place; step_.reset();
     }
     if (!step_.elapsed(rangeMs(m, "anchor-macro-delay"))) return;
     if (phase_ == Place) {
       Swapper sw;
-      if (m.enumVal("anchor-macro-place-swap") == "Swap") {
-        if (hotbarFind(s.self, "respawn_anchor") < 0) { phase_ = Idle; return; }
-        if (!sw.swapTo(g, s.self, "respawn_anchor")) return; // switch pending: retry
-      } else if (!holdingLike(s.self, "respawn_anchor")) { phase_ = Idle; return; }
-      if (placeAt(g, anchor_)) {
-        markOwnAnchor(anchor_);
-        sw.finish(g, s.self, m.bval("anchor-macro-place-swap-back"));
-        phase_ = Charge; step_.reset();
-      } else phase_ = Idle;
+      int r = ready(m, g, s, "anchor-macro-place-swap", "respawn_anchor", sw);
+      if (r < 0 || (r == 0 && m.enumVal("anchor-macro-place-swap") == "None")) { phase_ = Idle; return; }
+      if (r == 0) return; // switch pending: retry
+      bool placed = placeAt(g, anchor_);
+      if (placed) markOwnAnchor(anchor_);
+      finish(m, g, s, "anchor-macro-place-swap", "anchor-macro-place-swap-back", sw);
+      phase_ = placed ? Charge : Idle; step_.reset();
       return;
     }
+    // you have to change the item yourself with None, or never do: give up after a while
+    if (step_.elapsed(3000) || !inUseReach(s, anchor_)) { phase_ = Idle; return; }
+    { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
     if (phase_ == Charge) {
-      { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
-      if (m.bval("anchor-macro-glowstone")) {
+      if (m.bval("anchor-macro-glowstone") && chargeOf(g, anchor_) <= 0) {
         Swapper sw;
-        if (m.enumVal("anchor-macro-glowstone-swap") == "Swap") {
-          if (hotbarFind(s.self, "glowstone") < 0) { phase_ = Idle; return; }
-          if (!sw.swapTo(g, s.self, "glowstone")) return; // switch pending: retry
-        }
+        int r = ready(m, g, s, "anchor-macro-glowstone-swap", "glowstone", sw);
+        if (r < 0) { phase_ = Idle; return; }
+        if (r == 0) return;
         useOnTop(g, anchor_);
-        sw.finish(g, s.self, m.bval("anchor-macro-glowstone-swap-back"));
+        finish(m, g, s, "anchor-macro-glowstone-swap", "anchor-macro-glowstone-swap-back", sw);
       }
       phase_ = Boom; step_.reset();
       return;
     }
-    { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
     if (m.bval("anchor-macro-explode")) {
+      if (chargeOf(g, anchor_) == 0) { phase_ = Idle; return; } // nothing to explode
       Swapper sw;
       int slot = (int)m.fval("anchor-macro-explode-slot") - 1;
-      if (m.enumVal("anchor-macro-explode-swap") == "Swap" && slot >= 0 && slot < 9 && slot != s.self.hotbarIndex) {
+      bool swap = m.enumVal("anchor-macro-explode-swap") != "None" && slot >= 0 && slot < 9;
+      const std::string& item = swap ? s.self.hotbar[slot].itemName : s.self.heldName;
+      if (contains(item, "glowstone")) return; // would only add a charge
+      // your own key press decides for itself, the automatic part never kills you
+      if (!byKey_ && anchorKills(g, s, anchor_, item)) return;
+      if (swap && slot != s.self.hotbarIndex) {
         sw.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
         if (!invq::hold(g, s.self, slot)) return; // switch pending: retry next tick
       }
       useOnTop(g, anchor_);
       markExploded(anchor_);
-      sw.finish(g, s.self, m.bval("anchor-macro-explode-swap-back"));
+      finish(m, g, s, "anchor-macro-explode-swap", "anchor-macro-explode-swap-back", sw);
     }
     phase_ = Idle; step_.reset();
   }
