@@ -606,6 +606,7 @@ struct AutoPearlCatchB : Behavior {
       if (!pearl_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
       if (lookUp(-90.f)) {
         g.useItem();
+        if (!legit) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
         stage_ = 1;
         step_.reset();
       }
@@ -628,7 +629,7 @@ struct AutoPearlCatchB : Behavior {
         stage_ = 3;
         wc_.back(g, s.self);
         pearl_.back(g, s.self);
-        if (legit) rot::snap(s.self.yaw, 0.f); // park the camera level again
+        rot::snap(s.self.yaw, legit ? 0.f : s.self.pitch); // legit: park the camera level again
         m.setEnabled(false);
       }
     }
@@ -643,7 +644,22 @@ struct DiagonalPearlCatchB : Behavior {
   Timer step_;
   Swapper pearl_, wc_;
   int stage_ = 0;
-  float wcPitch_ = -45.f;
+  // The angle at which a wind charge thrown now meets our pearl in the air. The charge flies
+  // straight at 1.5 blocks a tick, the pearl falls and slows down. false = not in the next 3 s.
+  static bool intercept(const GameSnapshot& s, float& yaw, float& pitch) {
+    const EntityInfo* pearl = nullptr;
+    for (auto& e : s.entities)
+      if (contains(e.typeName, "ender_pearl") && !e.dead && e.ageTicks < 20 && (!pearl || distTo(s, e) < distTo(s, *pearl))) pearl = &e;
+    if (!pearl) return false;
+    Vec3 p = pearl->pos, v = p - pearl->prevPos;
+    float best = 1.f;
+    for (int t = 1; t <= 60; t++) {
+      v.y -= .03f; v = v * .99f; p = p + v;
+      float miss = std::abs(p.distTo(s.self.eye) - 1.5f * t);
+      if (miss < best) { best = miss; anglesTo(s.self.eye, p, yaw, pitch); }
+    }
+    return best < 1.f;
+  }
   void onEnable(Module&) override { stage_ = 0; }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
@@ -652,30 +668,9 @@ struct DiagonalPearlCatchB : Behavior {
     if (stage_ == 0) {
       if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
       if (!pearl_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
-      wcPitch_ = -45.f;
-      if (m.enumVal("diagonal-pearl-catch-mode") == "Trajectory") {
-        // search the wind-charge angle that intercepts the pearl arc earliest
-        Vec3 v0 = mcLookDir(s.self.yaw, -45.f) * 1.5f;
-        std::vector<Vec3> pearlPath;
-        simulatePearl(s.self.eye, v0, 100, &pearlPath);
-        float bestD = 1e9f;
-        for (float p = -20.f; p >= -80.f; p -= 5.f) {
-          Vec3 w0 = mcLookDir(s.self.yaw, p) * 1.5f;
-          std::vector<Vec3> wcPath;
-          simulatePearl(s.self.eye, w0, 100, &wcPath);
-          size_t n = std::min(pearlPath.size(), wcPath.size());
-          for (size_t i = 0; i < n; i++) {
-            float d = pearlPath[i].distTo(wcPath[i]);
-            if (d < bestD) { bestD = d; wcPitch_ = p; }
-          }
-        }
-      }
-      float yaw = s.self.yaw;
-      float dyaw = wrapDegrees(yaw - s.self.yaw);
-      float cap = m.fval("diagonal-pearl-catch-max-yaw-delta");
-      if (std::abs(dyaw) > cap) yaw = s.self.yaw + cap * (dyaw > 0 ? 1.f : -1.f);
-      rot::snap(yaw, -45.f);
+      rot::snap(s.self.yaw, -45.f);
       g.useItem(); // diagonal pearl
+      if (silent) rot::snap(s.self.yaw, s.self.pitch);
       stage_ = 1;
       step_.reset();
     } else if (stage_ == 1 && step_.elapsed((uint64_t)m.fval("diagonal-pearl-catch-wind-charge-delay"))) {
@@ -686,8 +681,13 @@ struct DiagonalPearlCatchB : Behavior {
       }
       // direction must land before the use, so this is a snap in both modes
       // (legit only changes whether the camera interpolates the visible turn).
-      rot::snap(s.self.yaw, wcPitch_);
+      float yaw = s.self.yaw, pitch = -45.f;
+      if (m.enumVal("diagonal-pearl-catch-mode") == "Trajectory") intercept(s, yaw, pitch);
+      float cap = m.fval("diagonal-pearl-catch-max-yaw-delta");
+      yaw = s.self.yaw + std::clamp(wrapDegrees(yaw - s.self.yaw), -cap, cap);
+      rot::snap(yaw, pitch);
       g.useItem();
+      if (silent) rot::snap(s.self.yaw, s.self.pitch);
       wc_.back(g, s.self);
       pearl_.back(g, s.self);
       m.setEnabled(false);
@@ -701,6 +701,16 @@ REGISTER_BEHAVIOR(DiagonalPearlCatchB, "diagonal-pearl-catch");
 namespace {
 struct FastPearlCatchB : Behavior {
   Swapper swap_;
+  bool thrown_ = false; // the pearl is out, the charge comes next
+  void onEnable(Module&) override { thrown_ = false; }
+  // Legit Rotate: turn the real camera there, true once it looks that way. Else a snap.
+  static bool lookUp(Module& m, const GameSnapshot& s, float pitch) {
+    if (!m.bval("fast-pearl-catch-legit-rotate")) { rot::snap(s.self.yaw, pitch); return true; }
+    if (std::abs(pitch - s.self.pitch) < 2.f) return true;
+    float t01 = std::clamp(m.fval("fast-pearl-catch-smoothing") * .5f, .05f, 1.f);
+    rot::write(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01), rot::Prio::Combat);
+    return false;
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -714,19 +724,26 @@ struct FastPearlCatchB : Behavior {
       g.useItem();
       rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-offhand-wind-charge-angle"));
       g.useItem();
+      rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
       m.setEnabled(false);
       return;
     }
-    // a rate-limited switch retries next tick; only a genuinely missing pearl
+    // a rate-limited switch retries next tick; only a genuinely missing item
     // disables the module.
-    if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
-    if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
-    rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-pearl-angle"));
-    g.useItem();
+    const bool legit = m.bval("fast-pearl-catch-legit-rotate");
+    if (!thrown_) {
+      if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
+      if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
+      if (!lookUp(m, s, -m.fval("fast-pearl-catch-pearl-angle"))) return; // still turning
+      g.useItem();
+      if (!legit) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
+      thrown_ = true;
+    }
     if (hotbarFind(s.self, "wind_charge") < 0 && !holdingLike(s.self, "wind_charge")) { m.setEnabled(false); return; }
     if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
-    rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-wind-charge-angle"));
+    if (!lookUp(m, s, -m.fval("fast-pearl-catch-wind-charge-angle"))) return;
     g.useItem(); // back-to-back: no delay between the two throws
+    if (!legit) rot::snap(s.self.yaw, s.self.pitch);
     swap_.finish(g, s.self, m.bval("fast-pearl-catch-swap-back"));
     m.setEnabled(false);
   }
