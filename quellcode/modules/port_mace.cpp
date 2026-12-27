@@ -854,18 +854,16 @@ struct ShortWindChargeB : Behavior {
       m.setEnabled(false);
       return;
     }
+    float pitch = m.fval("short-wind-charge-pitch-1");
+    if (legit && std::abs(pitch - s.self.pitch) > 2.f) { // turn the camera first, throw once it is there
+      rot::snap(s.self.yaw, smoothAngle(s.self.pitch, pitch, std::min(1.f, m.fval("short-wind-charge-smoothing") * 0.5f)));
+      return;
+    }
     if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
     if (m.bval("short-wind-charge-auto-jump")) g.jump();
-    float pitch = m.fval("short-wind-charge-pitch-1");
-    if (legit) {
-      // legit still fires this tick, so the angle must land before the use; the
-      // smoothing curve only shapes how far this one throw turns.
-      float t01 = std::max(0.f, std::min(1.f, m.fval("short-wind-charge-smoothing") * 0.25f));
-      rot::snap(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01));
-    } else {
-      rot::snap(s.self.yaw, pitch);
-    }
+    rot::snap(s.self.yaw, pitch);
     g.useItem();
+    if (!legit) rot::snap(s.self.yaw, s.self.pitch); // silent: the camera never moved
     swap_.finish(g, s.self, m.bval("short-wind-charge-switch-back"));
     m.setEnabled(false);
   }
