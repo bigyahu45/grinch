@@ -140,12 +140,12 @@ bool Client::handleMouseButton(int button, bool down) {
   // your own left click counts as an attack for every module (reference: the
   // attack event fires for manual hits too): Shield Breaker On Hit, Re-Mace, combo
   // tracking. Resolved on the render thread (this can be the input hook thread).
-  if (button == 0 && down && !snap_.onScreen) manualClick_.store(true);
   swallowNextClick.store(false);
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   for (auto& m : mm_.modules)
     if (m->behavior) { bh::invq::setActiveModule(m.get()); m->behavior->onMouseButton(*m, button, down, snap_); }
   bh::invq::setActiveModule(nullptr);
+  if (button == 0 && down && !snap_.onScreen && !swallowNextClick.load()) manualClick_.store(true);
   // A behavior called swallowClick() while handling this event: drop it from the game.
   return !swallowNextClick.load();
 }

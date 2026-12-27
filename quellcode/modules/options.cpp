@@ -14,6 +14,12 @@ using namespace grinch;
 namespace {
 struct FriendsB : Behavior {
   void onMouseButton(Module& m, int button, bool down, const GameSnapshot& snap) override {
+    if (down && button == 0 && m.enabled.load() && m.bval("friends-no-attack") && snap.inGame) {
+      Game* g = client().game();
+      const EntityInfo* e = g ? byHandle(snap, g->crosshairEntity()) : nullptr;
+      if (e && e->kind == EntKind::Player && friends.isFriend(e->name)) client().swallowClick();
+      return;
+    }
     if (!down || button != 2) return; // middle click toggles friends
     if (!m.enabled.load() || !m.bval("friends-middle-click-friends")) return;
     if (!snap.inGame || snap.onScreen || client().gameplayPaused()) return;

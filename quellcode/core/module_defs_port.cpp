@@ -930,7 +930,7 @@ void register_port_modules(ModuleManager& mm) {
   add("freelook", Setting::Bool("freelook-third-person", "Third Person", true, "Switches to third person while free-looking."));
   // Friends:
   add("friends", Setting::Bool("friends-no-attack", "No Attack", false, "Blocks attacks on friends."));
-  add("friends", Setting::Bool("friends-highlight", "Highlight", false, "Colors friend names blue."));
+  add("friends", Setting::Bool("friends-highlight", "Highlight", false, "Colors friends blue instead of green."));
   // Hit Fix:
   add("hit-select", Setting::Bool("hit-select-weapon-only", "Weapon Only", true, "Attacks only while holding a weapon."));
   add("hit-select", Setting::Bool("hit-select-only-on-ground", "Only On Ground", true, "Delays the hit until the target is on the ground."));
