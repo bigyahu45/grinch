@@ -857,9 +857,32 @@ REGISTER_BEHAVIOR(TargetIndicatorB, "target-indicator");
 // ================================================================ Chat
 namespace {
 struct ChatB : Behavior {
+  static std::string shorten(const std::string& t, size_t n) {
+    if (t.size() <= n) return t;
+    while (n > 0 && (t[n] & 0xC0) == 0x80) n--; // never half a character
+    return t.substr(0, n) + "...";
+  }
   uint64_t keySeq_ = 0;
   uint64_t seen_ = 0; // stamp of the newest line already announced
   bool primed_ = false;
+  // Words onto the next line when one is wider than `room`.
+  static std::vector<std::string> wrap(DrawList& dl, const std::string& text, float size, float room) {
+    std::vector<std::string> out(1);
+    auto fits = [&](const std::string& t) { return dl.textSize(t, size).x <= room; };
+    for (auto& word : split(text, ' ')) {
+      const std::string longer = out.back().empty() ? word : out.back() + " " + word;
+      if (fits(longer)) { out.back() = longer; continue; }
+      if (!out.back().empty()) out.emplace_back();
+      for (size_t i = 0; i < word.size();) { // a word that is too long by itself: cut between characters
+        size_t n = 1;
+        while (i + n < word.size() && ((word[i + n] & 0xC0) == 0x80)) n++;
+        if (!out.back().empty() && !fits(out.back() + word.substr(i, n))) out.emplace_back();
+        out.back() += word.substr(i, n);
+        i += n;
+      }
+    }
+    return out;
+  }
   // The game's own closed chat is skipped while drawing (GrinchChatHook). Its "Chat: Hidden" option
   // is no replacement: with it Minecraft refuses to open the chat, and it survives a crash. Older
   // versions set it, so it is put back here.
@@ -871,7 +894,7 @@ struct ChatB : Behavior {
     const uint64_t newest = snap.chat.empty() ? seen_ : snap.chat.back().stamp;
     if (primed_ && m.bval("chat-notifications"))
       for (const ChatLine& line : snap.chat)
-        if (line.stamp > seen_ && !line.text.empty()) client().notify(line.text, theme::accent(), 4.f);
+        if (line.stamp > seen_ && !line.text.empty()) client().notify(shorten(line.text, 60), theme::accent(), 4.f);
     seen_ = newest;
 
     // an extra key for the chat; the game's own chat key keeps working by itself
@@ -895,18 +918,22 @@ struct ChatB : Behavior {
 
     uint64_t now = nowMs();
     int n = std::min((int)snap.chat.size(), 12);
-    float y = (float)snap.windowH - 40.f - lh;
-    for (int i = 0; i < n; i++) {
+    float y = (float)snap.windowH * 0.8f - lh; // above the hotbar and the hearts, like the game's own
+    int rows = 0;
+    for (int i = 0; i < n && rows < 12; i++) {
       const ChatLine& line = snap.chat[snap.chat.size() - 1 - i]; // the newest line at the bottom
       float age = now > line.addedTime ? (float)(now - line.addedTime) / 1000.f : 0.f;
       float alpha = age > 8.f ? std::max(0.f, 1.f - (age - 8.f) / 2.f) : 1.f;
       if (alpha <= 0.f) continue;
-      Vec2 ts = dl.textSize(line.text, tsize);
-      float x = right ? (float)snap.windowW - 16.f - ts.x : 14.f;
-      Vec2 tl(x, y);
-      dl.rectFilled(Vec2(tl.x - 6.f, tl.y - 2.f), Vec2(tl.x + ts.x + 6.f, tl.y + lh - 2.f), withAlpha(0xAA111111u, (uint32_t)(0xAA * alpha)), 4.f);
-      dl.text(tl, line.text, withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha)), tsize);
-      y -= lh;
+      auto parts = wrap(dl, line.text, tsize, (float)snap.windowW * 0.4f);
+      for (size_t k = parts.size(); k-- > 0; rows++) {
+        Vec2 ts = dl.textSize(parts[k], tsize);
+        float x = right ? (float)snap.windowW - 16.f - ts.x : 14.f;
+        Vec2 tl(x, y);
+        dl.rectFilled(Vec2(tl.x - 6.f, tl.y - 2.f), Vec2(tl.x + ts.x + 6.f, tl.y + lh - 2.f), withAlpha(0xAA111111u, (uint32_t)(0xAA * alpha)), 4.f);
+        dl.text(tl, parts[k], withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha)), tsize);
+        y -= lh;
+      }
     }
   }
 };
