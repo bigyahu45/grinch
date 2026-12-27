@@ -1,10 +1,22 @@
 // GRINCH core utilities: strings, filesystem, rng, time, debug logging.
 #pragma once
 #include <atomic>
+#include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#else
 #include <spawn.h>
 #include <sys/wait.h>
-#include <thread>
 #include <unistd.h>
+#endif
 #include <sys/stat.h>
 #include <cmath>
 #include <cstdint>
@@ -73,15 +85,20 @@ inline double gauss(Rng& r, double mean, double sd) {
 }
 
 // Shared app data for settings, profiles and friends:
-// $XDG_DATA_HOME/Grinch, else ~/.local/share/Grinch.
+// $XDG_DATA_HOME/Grinch, else ~/.local/share/Grinch. Windows: %LOCALAPPDATA%\\Grinch.
 inline fs::path dataDir() {
   static const fs::path target = [] {
     fs::path root;
+#ifdef _WIN32
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    root = local && *local ? fs::path(local) : fs::temp_directory_path();
+#else
     const char* xdg = std::getenv("XDG_DATA_HOME");
     const char* home = std::getenv("HOME");
     if (xdg && *xdg) root = xdg;
     else if (home && *home) root = fs::path(home) / ".local" / "share";
     else root = fs::temp_directory_path();
+#endif
     fs::path dir = root / "Grinch";
     std::error_code error;
     fs::create_directories(dir, error);
@@ -96,6 +113,13 @@ inline bool grinchDebugOn() {
   const char* v = std::getenv("GRINCH_DEBUG");
   return v && *v;
 }
+inline FILE* openFile(const fs::path& p, const char* mode) {
+#ifdef _WIN32
+  return _wfopen(p.c_str(), std::wstring(mode, mode + std::strlen(mode)).c_str());
+#else
+  return std::fopen(p.c_str(), mode);
+#endif
+}
 inline void dlogf(const char* fmt, ...) {
   static std::atomic<int> lines{0};
   static std::atomic<bool> fresh{true};
@@ -106,11 +130,16 @@ inline void dlogf(const char* fmt, ...) {
   vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
   const bool truncate = fresh.exchange(false);
-  if (FILE* f = std::fopen((dataDir() / "debug.log").c_str(), truncate ? "w" : "a")) {
+  if (FILE* f = openFile(dataDir() / "debug.log", truncate ? "w" : "a")) {
     timespec ts{};
     clock_gettime(CLOCK_REALTIME, &ts);
     tm lt{};
+#ifdef _WIN32
+    const time_t sec = ts.tv_sec;
+    localtime_s(&lt, &sec);
+#else
     localtime_r(&ts.tv_sec, &lt);
+#endif
     std::fprintf(f, "[%02d:%02d:%02d.%03d] %s\n", lt.tm_hour, lt.tm_min, lt.tm_sec,
                  (int)(ts.tv_nsec / 1000000), buf);
     std::fclose(f);
@@ -120,12 +149,17 @@ inline void dlogf(const char* fmt, ...) {
 // Short notification sound (replaces the former Win32 MessageBeep). Plays the freedesktop
 // "message" sound through PipeWire/PulseAudio when available, else rings the terminal bell.
 // Rate limited and fully asynchronous: it never blocks the render thread.
+#ifndef _WIN32
 extern "C" char** environ;
+#endif
 inline void systemBeep() {
   static std::atomic<uint64_t> last{0};
   const uint64_t now = nowMs();
   if (now - last.load() < 800) return;
   last.store(now);
+#ifdef _WIN32
+  MessageBeep(MB_OK);
+#else
   std::thread([] {
     const char* sound = "/usr/share/sounds/freedesktop/stereo/message.oga";
     std::error_code ec;
@@ -143,6 +177,7 @@ inline void systemBeep() {
     std::fputc('\a', stderr);
     std::fflush(stderr);
   }).detach();
+#endif
 }
 
 inline std::string readFile(const fs::path& p) {
@@ -155,8 +190,9 @@ inline bool writeFile(const fs::path& p, std::string_view data) {
   // Written next to the target and renamed over it: a crash or a full disk never leaves half a file.
   std::error_code ec; fs::create_directories(p.parent_path(), ec);
   const fs::path target = fs::is_symlink(p, ec) ? fs::weakly_canonical(p, ec) : p;
-  const fs::path tmp = target.string() + ".tmp";
-  FILE* f = std::fopen(tmp.c_str(), "wb");
+  fs::path tmp = target;
+  tmp += ".tmp";
+  FILE* f = openFile(tmp, "wb");
   if (!f) return false;
   bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
   ok = fflush(f) == 0 && ok;

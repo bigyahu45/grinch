@@ -57,6 +57,8 @@ if (NOT _stub_result EQUAL 0)
   message(FATAL_ERROR "Compile-only Minecraft stubs failed: ${_stub_error}")
 endif()
 string(APPEND GRINCH_FABRIC_JAVA_CLASSPATH ":${_minecraft_classes}")
+# compile only, for grinch.inject: Fabric Loader brings its own ASM
+string(APPEND GRINCH_FABRIC_JAVA_CLASSPATH ":${CMAKE_SOURCE_DIR}/vendor/asm/asm-9.9.jar")
 
 # ---- native library --------------------------------------------------------------------------
 find_package(OpenGL REQUIRED)
@@ -91,7 +93,16 @@ target_link_options(grinch_fabric_native PRIVATE -Wl,-Bsymbolic -Wl,--exclude-li
   "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
 set_target_properties(grinch_fabric_native PROPERTIES OUTPUT_NAME "grinch-fabric-native")
 
-set(GRINCH_FABRIC_PACKAGE "${CMAKE_BINARY_DIR}/grinch-fabric-1.21.11-linux.jar")
+set(GRINCH_FABRIC_PACKAGE "${CMAKE_BINARY_DIR}/grinch-fabric-1.21.11.jar")
+# the Windows library, built by windows/CMakeLists.txt; without it the JAR runs on Linux only
+set(GRINCH_WINDOWS_NATIVE "" CACHE FILEPATH "grinch-fabric-native.dll to put into the JAR")
+set(_windows_args "")
+if (GRINCH_WINDOWS_NATIVE)
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/staging/native/windows-x86_64")
+  set(_windows_copy COMMAND "${CMAKE_COMMAND}" -E copy "${GRINCH_WINDOWS_NATIVE}"
+    "${CMAKE_CURRENT_BINARY_DIR}/staging/native/windows-x86_64/grinch-fabric-native.dll")
+  set(_windows_args -C "${CMAKE_CURRENT_BINARY_DIR}/staging" native/windows-x86_64/grinch-fabric-native.dll)
+endif()
 set(GRINCH_FABRIC_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/classes")
 set(GRINCH_FABRIC_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 set(GRINCH_FABRIC_STAGING "${CMAKE_CURRENT_BINARY_DIR}/staging")
@@ -109,6 +120,10 @@ set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchPreLaunch.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/Updater.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchClient.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/UpdateHelper.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/InjectHooks.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/inject/InjectAgent.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/inject/GamePatcher.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchCameraUpdateHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchEntityHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchBucketHook.java"
@@ -135,17 +150,19 @@ add_custom_command(
     -d "${GRINCH_FABRIC_CLASSES}" ${GRINCH_FABRIC_JAVA}
   COMMAND "${CMAKE_STRIP}" --strip-unneeded -o "${GRINCH_FABRIC_STAGING}/${GRINCH_FABRIC_NATIVE_RESOURCE}"
     "$<TARGET_FILE:grinch_fabric_native>"
+  ${_windows_copy}
   COMMAND "${ACTIVITY_JAVA_BIN}/jar" --create --file "${GRINCH_FABRIC_PACKAGE}"
+    --manifest "${GRINCH_FABRIC_RESOURCE_DIR}/agent.mf"
     -C "${GRINCH_FABRIC_CLASSES}" grinch
     -C "${GRINCH_FABRIC_GENERATED}" fabric.mod.json
     -C "${GRINCH_FABRIC_GENERATED}" grinch-build.properties
     -C "${GRINCH_FABRIC_RESOURCE_DIR}" grinch.fabric.mixins.json
-    -C "${GRINCH_FABRIC_STAGING}" "${GRINCH_FABRIC_NATIVE_RESOURCE}"
-  DEPENDS grinch_fabric_native ${GRINCH_FABRIC_JAVA}
+    -C "${GRINCH_FABRIC_STAGING}" "${GRINCH_FABRIC_NATIVE_RESOURCE}" ${_windows_args}
+  DEPENDS ${GRINCH_WINDOWS_NATIVE} "${GRINCH_FABRIC_RESOURCE_DIR}/agent.mf" grinch_fabric_native ${GRINCH_FABRIC_JAVA}
     "${GRINCH_FABRIC_GENERATED}/fabric.mod.json"
     "${GRINCH_FABRIC_GENERATED}/grinch-build.properties"
     "${GRINCH_FABRIC_RESOURCE_DIR}/grinch.fabric.mixins.json"
-  COMMENT "Packaging Grinch for Minecraft Fabric 1.21.11 (Linux x86_64)"
+  COMMENT "Packaging Grinch for Minecraft Fabric 1.21.11"
   VERBATIM)
 add_custom_target(grinch_fabric ALL DEPENDS "${GRINCH_FABRIC_PACKAGE}")
 if (BUILD_TESTING)
@@ -155,6 +172,7 @@ if (BUILD_TESTING)
     COMMAND "${GRINCH_ACTIVITY_JAVAC}" --release 21 -proc:none -encoding UTF-8
       -classpath "${GRINCH_FABRIC_CLASSES}:${GRINCH_FABRIC_JAVA_CLASSPATH}"
       -d "${GRINCH_FABRIC_TEST_CLASSES}" "${CMAKE_SOURCE_DIR}/tests/updater/UpdaterTest.java"
+      "${CMAKE_SOURCE_DIR}/tests/inject/InjectHooksTest.java"
     VERBATIM)
 endif()
 if (BUILD_TESTING)
@@ -163,4 +181,7 @@ if (BUILD_TESTING)
   add_test(NAME auto_update COMMAND "${CMAKE_COMMAND}" -E env "GRINCH_JAR=${GRINCH_FABRIC_PACKAGE}"
     "${ACTIVITY_JAVA_BIN}/java" -cp "${GRINCH_FABRIC_PACKAGE}:${GRINCH_FABRIC_TEST_CLASSES}:${GRINCH_FABRIC_JAVA_CLASSPATH}"
     grinch.fabric.UpdaterTest)
+  add_test(NAME inject_hooks COMMAND "${ACTIVITY_JAVA_BIN}/java"
+    -cp "${GRINCH_FABRIC_CLASSES}:${GRINCH_FABRIC_TEST_CLASSES}:${GRINCH_FABRIC_JAVA_CLASSPATH}"
+    grinch.inject.InjectHooksTest "${GRINCH_FABRIC_CLASSES}/grinch/fabric/mixin")
 endif()

@@ -1,0 +1,2 @@
+Agent-Class: grinch.inject.InjectAgent
+Can-Retransform-Classes: true

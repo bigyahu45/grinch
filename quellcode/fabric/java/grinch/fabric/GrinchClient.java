@@ -14,8 +14,9 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class GrinchClient implements ClientModInitializer {
     private static final System.Logger LOG = System.getLogger("Grinch");
-    private static final String LIB_NAME = "libgrinch-fabric-native.so";
-    private static final String LIB_RESOURCE = "/native/linux-x86_64/" + LIB_NAME;
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
+    private static final String LIB_NAME = WINDOWS ? "grinch-fabric-native.dll" : "libgrinch-fabric-native.so";
+    private static final String LIB_RESOURCE = (WINDOWS ? "/native/windows-x86_64/" : "/native/linux-x86_64/") + LIB_NAME;
     // Order must match enum grinch::glfw::Fn in internal/glfw_api.h. The first RequiredCount (10)
     // are mandatory, the clipboard pair is optional.
     private static final String[] GLFW_FUNCTIONS = {
@@ -40,11 +41,17 @@ public final class GrinchClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         try {
-            startNative();
+            startNative(true);
         } finally {
             Updater.gameStarted();
             drainUpdaterLog();
         }
+    }
+
+    /** Entry for grinch.inject: the game is already running and its classes are patched. */
+    public static boolean startInjected() {
+        startNative(false);
+        return active;
     }
 
     private static void drainUpdaterLog() {
@@ -117,12 +124,13 @@ public final class GrinchClient implements ClientModInitializer {
         if (toast != null) nativeNotify(toast);
     }
 
-    private static void startNative() {
-        say("onInitializeClient: os=" + System.getProperty("os.name") + " arch=" + System.getProperty("os.arch"));
+    private static void startNative(boolean asMod) {
+        say((asMod ? "onInitializeClient" : "injected") + ": os=" + System.getProperty("os.name") + " arch=" + System.getProperty("os.arch"));
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
-        if (!os.startsWith("linux") || !(arch.equals("amd64") || arch.equals("x86_64"))) {
-            LOG.log(System.Logger.Level.WARNING, "This Grinch build requires 64-bit Java on Linux x86_64.");
+        if (!(os.startsWith("linux") || WINDOWS) || !(arch.equals("amd64") || arch.equals("x86_64"))) {
+            LOG.log(System.Logger.Level.WARNING, "Grinch requires 64-bit Java on Linux or Windows (x86_64).");
+            say("unsupported system, Grinch stays off");
             return;
         }
 
@@ -133,7 +141,7 @@ public final class GrinchClient implements ClientModInitializer {
             ClassLoader gameLoader = GrinchClient.class.getClassLoader();
             nativeStart(gameLoader, resolveGlfwFunctions(gameLoader));
             active = true;
-            installHudFallback(gameLoader);
+            if (asMod) installHudFallback(gameLoader);
             say("native library loaded from " + nativeLibrary + "; waiting for first frame");
             LOG.log(System.Logger.Level.INFO, "Grinch native library loaded. Waiting for the first Minecraft frame.");
         } catch (IOException | ReflectiveOperationException | LinkageError | RuntimeException e) {

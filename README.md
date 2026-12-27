@@ -3,15 +3,16 @@ a minecraft client
 
 ![Menü](bilder/menu.png)
 
-- `quellcode/` – kompletter Quellcode (Linux-Port für Omarchy/Arch, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
+- `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.18-release.jar` – normal benutzen
-  - `grinch-0.18-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.19-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.19-windows.exe` – lädt Grinch unter Windows in ein laufendes Minecraft
+  - `grinch-0.19-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 
-**Neueste Version: 0.18**
+**Neueste Version: 0.19**
 
-Diagnose: Die Mod schreibt `[Grinch 0.18] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log`. Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.19] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -52,6 +53,20 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Misplace verschob in die falsche Richtung.
 - Neue Standardwerte, weil die alten das Modul wirkungslos machten: Target Indicator, Auto Item (Tool, Sword), Friends (Mittelklick), Render Optimizer (Hurt Cam, Feuer), Refill, Timer 1.2, Fast Break 1.3, Freelook auf Alt links, Teams auf „Color“. Gespeicherte Profile werden einmal angepasst. Fehlt einem Modul eine Taste, sagt es das beim Einschalten.
 - Nicht im Spiel geprüft: Anti Resource Pack (braucht einen Server mit Paket). Rund 180 Untereinstellungen haben noch keine Wirkung.
+
+0.19: Windows.
+- Die Mod-JAR läuft jetzt unter Linux und Windows (x86_64). Vorher enthielt sie nur die Linux-Bibliothek, deshalb kam unter Windows kein Menü.
+- `grinch-0.19-windows.exe` lädt Grinch in ein laufendes Minecraft 1.21.11 mit Fabric. Sie nutzt die Attach-Schnittstelle von Java, versteckt nichts und braucht keine Installation. Nach einem Neustart des Spiels ist Grinch wieder weg.
+- Der unscharfe Menühintergrund war schwarz, weil Minecraft 1.21.11 eigene Sampler gebunden lässt.
+- Auto-Update unter Windows: Die JAR ist gesperrt, solange das Spiel läuft, und wird deshalb nach dem Beenden getauscht.
+- Getestet mit Windows-Java unter Wine, nicht auf einem echten Windows.
+
+## Grinch.exe
+1. Minecraft 1.21.11 mit Fabric starten (ohne Grinch im Ordner `mods`).
+2. EXE starten, sie findet das Spiel selbst oder wartet darauf.
+3. In einer Welt Rechte Shift drücken.
+
+Die EXE aktualisiert sich nicht selbst.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

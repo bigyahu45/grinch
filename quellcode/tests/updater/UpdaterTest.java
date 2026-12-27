@@ -90,6 +90,14 @@ public final class UpdaterTest {
             Path custom = Files.writeString(mods.resolve("mein-mod.jar"), "old");
             Updater.install(Updater.stage(base, "secret", custom, "0.1", variant, mc));
             check(java.util.Arrays.equals(real, Files.readAllBytes(custom)), "custom file name is kept");
+
+            // Windows: the swap after the game has ended, with a new name and with a custom one
+            Path update = Files.writeString(mods.resolve("update.tmp"), "new");
+            UpdateHelper.replace(update, custom, mods.resolve("grinch-9.jar"));
+            check(!Files.exists(custom) && Files.readString(mods.resolve("grinch-9.jar")).equals("new"), "helper renames");
+            Files.writeString(update, "newer");
+            UpdateHelper.replace(update, mods.resolve("grinch-9.jar"), mods.resolve("grinch-9.jar"));
+            check(Files.readString(mods.resolve("grinch-9.jar")).equals("newer"), "helper keeps the name");
             System.out.println("Auto-update checks passed");
         } finally {
             server.stop(0);

@@ -180,11 +180,28 @@ final class Updater {
     }
 
     static void install(Staged staged) throws IOException {
+        if (System.getProperty("os.name", "").startsWith("Windows")) {
+            installAfterExit(staged);
+            return;
+        }
         Files.setPosixFilePermissions(staged.file(), Files.getPosixFilePermissions(staged.current()));
         Files.move(staged.file(), staged.current(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         if (!staged.target().equals(staged.current())) {
             Files.move(staged.current(), staged.target(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    // Windows keeps a loaded JAR locked: a small Java process waits for the game to end and swaps it then.
+    private static void installAfterExit(Staged staged) throws IOException {
+        Path copy = Files.createTempFile(staged.file().getParent(), ".grinch-update-", ".tmp"); // the staged file goes when the game does
+        Files.copy(staged.file(), copy, StandardCopyOption.REPLACE_EXISTING);
+        // run from a copy of this version: it surely has the helper, and the installed JAR stays free
+        Path tool = Files.createTempFile(staged.file().getParent(), ".grinch-update-", ".tmp");
+        Files.copy(staged.current(), tool, StandardCopyOption.REPLACE_EXISTING);
+        new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "javaw.exe").toString(), "-cp", tool.toString(),
+            UpdateHelper.class.getName(), Long.toString(ProcessHandle.current().pid()),
+            copy.toString(), staged.current().toString(), staged.target().toString())
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
     }
 
     static int compare(String a, String b) throws IOException {

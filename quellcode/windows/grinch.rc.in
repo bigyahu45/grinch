@@ -1,0 +1,19 @@
+#include <windows.h>
+1 RCDATA "@GRINCH_JAR@"
+1 VERSIONINFO
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040704B0"
+    BEGIN
+      VALUE "FileDescription", "Grinch: laedt den Grinch-Client in ein laufendes Minecraft"
+      VALUE "FileVersion", "@GRINCH_VERSION@"
+      VALUE "ProductName", "Grinch"
+      VALUE "OriginalFilename", "Grinch.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x407, 1200
+  END
+END

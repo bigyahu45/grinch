@@ -4,7 +4,9 @@
 // context classloader (Knot sets it on game threads).
 #pragma once
 #include "core/util.h" // dlogf
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <jni.h>
 #include <string>
 #include <unordered_map>
@@ -22,7 +24,12 @@ inline jmethodID gLoadClass = nullptr;  // ClassLoader.loadClass(String)Class
 inline bool init() {
   if (attached) return true;
   using FnGetCreated = jint(JNICALL*)(JavaVM**, jsize, jsize*);
+#ifdef _WIN32
+  HMODULE jvmDll = GetModuleHandleW(L"jvm.dll");
+  auto fn = jvmDll ? (FnGetCreated)(void*)GetProcAddress(jvmDll, "JNI_GetCreatedJavaVMs") : nullptr;
+#else
   auto fn = (FnGetCreated)dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
+#endif
   if (!fn) return false;
   JavaVM* vms[4] = {};
   jsize n = 0;

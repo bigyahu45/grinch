@@ -3,7 +3,9 @@
 #include "core/util.h"
 #include "internal/glfw_api.h"
 #include <GL/gl.h>
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #ifndef APIENTRY
 #define APIENTRY
 #endif
@@ -82,6 +84,7 @@ GLPFN(glEnableVertexAttribArray, void, (GLuint));
 GLPFN(glDrawArrays, void, (GLenum, GLint, GLsizei));
 
 static bool g_fnOk = false;
+static void (APIENTRY* p_glBindSampler)(GLuint, GLuint) = nullptr;
 static void resolveFns() {
   if (g_fnOk) return;
   struct Entry { void** p; const char* n; };
@@ -99,11 +102,13 @@ static void resolveFns() {
     {(void**)&p_glBindVertexArray, "glBindVertexArray"}, {(void**)&p_glBindBuffer, "glBindBuffer"},
     {(void**)&p_glGenBuffers, "glGenBuffers"}, {(void**)&p_glBufferData, "glBufferData"},
     {(void**)&p_glVertexAttribPointer, "glVertexAttribPointer"}, {(void**)&p_glEnableVertexAttribArray, "glEnableVertexAttribArray"},
-    {(void**)&p_glDrawArrays, "glDrawArrays"},
+    {(void**)&p_glDrawArrays, "glDrawArrays"}, {(void**)&p_glBindSampler, "glBindSampler"},
   };
   for (auto& e : table) {
     void* p = glfw::api.getProcAddress ? (void*)glfw::api.getProcAddress(e.n) : nullptr;
+#ifndef _WIN32 // there glfwGetProcAddress already looks into opengl32.dll
     if (!p) p = dlsym(RTLD_DEFAULT, e.n);
+#endif
     if (!p) { dlogf("blur: missing %s", e.n); return; }
     *e.p = p;
   }
@@ -226,14 +231,20 @@ void ensure(int w, int h) {
 
 // Saved GL state so the game's pipeline is untouched.
 struct GlSave {
-  GLint vp[4], fbo, prog, tex, vao, ab;
+  GLint vp[4], fbo, readFbo, prog, unit, sampler, tex, vao, ab;
   GLboolean blend, cull, depth;
   // sane defaults: if the query ever fails, restore() must not pass garbage
   GLint blendSrc = GL_ONE, blendDst = GL_ZERO;
   void grab() {
     glGetIntegerv(GL_VIEWPORT, vp);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &readFbo);
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+    glGetIntegerv(0x84E0 /* GL_ACTIVE_TEXTURE */, &unit);
+    p_glActiveTexture(GL_TEXTURE0);
+    // since 1.21.11 the game leaves its sampler objects bound: one that wants mipmaps makes our textures read as black
+    glGetIntegerv(0x8919 /* GL_SAMPLER_BINDING */, &sampler);
+    p_glBindSampler(0, 0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &ab);
@@ -243,6 +254,7 @@ struct GlSave {
   }
   void restore() {
     p_glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    p_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, readFbo);
     p_glUseProgram(prog);
     p_glBindVertexArray(vao);
     p_glBindBuffer(GL_ARRAY_BUFFER, ab);
@@ -250,6 +262,8 @@ struct GlSave {
     if (blend) glEnable(GL_BLEND); if (cull) glEnable(GL_CULL_FACE); if (depth) glEnable(GL_DEPTH_TEST);
     glBlendFunc(blendSrc, blendDst);
     glBindTexture(GL_TEXTURE_2D, tex);
+    p_glBindSampler(0, sampler);
+    p_glActiveTexture(unit);
   }
 };
 
@@ -257,7 +271,7 @@ void drawBackdrop(float dim, float alpha, int strength) {
   if (!g_ok || g_w <= 0) return;
   GlSave sv; sv.grab();
 
-  p_glActiveTexture(GL_TEXTURE0);
+  p_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, sv.fbo); // the finished frame we draw onto
   glBindTexture(GL_TEXTURE_2D, g_src);
   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, g_w, g_h);
 

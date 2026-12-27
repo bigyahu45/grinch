@@ -1,16 +1,16 @@
-# GRINCH -- C++ utility client for Minecraft 1.21.11 (Fabric), Linux x86_64 port (Omarchy / Arch).
+# GRINCH -- C++ utility client for Minecraft 1.21.11 (Fabric), Linux x86_64 build; the Windows parts are in windows/.
 # Targets:
 #   grinch_core          shared logic: modules/settings/client/configs (no JNI)
 #   imgui                vendored Dear ImGui 1.91.6 (+ OpenGL3 backend; the GLFW/input side is ours)
 #   grinch_fabric_native the in-process shared library loaded by the Fabric mod (JNI + menu)
-#   grinch_fabric        the mod JAR: grinch-fabric-1.21.11-linux.jar
+#   grinch_fabric        the mod JAR: grinch-fabric-1.21.11.jar
 # The original Windows launcher/loader/external-overlay targets are intentionally not built here.
 cmake_minimum_required(VERSION 3.24)
 if(CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_TRY_COMPILE_CONFIGURATION)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
 endif()
 project(GRINCH LANGUAGES C CXX)
-set(GRINCH_VERSION "0.18")
+set(GRINCH_VERSION "0.19")
 
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   message(FATAL_ERROR "This Grinch port targets Linux x86_64 (Omarchy / Arch Linux).")

@@ -17,6 +17,9 @@ using MouseButtonFun = void (*)(Window*, int button, int action, int mods);
 using ScrollFun = void (*)(Window*, double xoffset, double yoffset);
 using CursorPosFun = void (*)(Window*, double x, double y);
 
+#undef MOD_SHIFT // windows.h has macros of these names
+#undef MOD_CONTROL
+#undef MOD_ALT
 constexpr int PRESS = 1, REPEAT = 2;
 constexpr int MOD_SHIFT = 1, MOD_CONTROL = 2, MOD_ALT = 4, MOD_SUPER = 8;
 

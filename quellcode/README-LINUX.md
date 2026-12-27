@@ -1,7 +1,8 @@
-# Grinch für Linux (Omarchy / Arch) – Fabric 1.21.11
+# Grinch bauen (Linux) – Fabric 1.21.11
 
-Port der Windows-Version auf Linux x86_64. Gebaut wird nur der Fabric-Mod (`grinch-fabric-1.21.11-linux.jar`).
-Der Windows-Launcher (`Grinch.exe`, Injection, DX11-Overlay) gibt es unter Linux nicht.
+Port der Windows-Version auf Linux x86_64. Gebaut wird nur der Fabric-Mod (`grinch-fabric-1.21.11.jar`).
+Die Windows-Teile (Bibliothek im JAR und `Grinch.exe`) liegen in `windows/` und werden mit MinGW auf Linux mitgebaut
+(`sudo pacman -S mingw-w64-gcc`, dann `release.sh`). Die alten Ordner `loader/`, `desktop/` und `agent/` werden nicht gebaut.
 
 ## Installieren
 1. Java 21: `sudo pacman -S jdk21-openjdk`
@@ -18,7 +19,7 @@ Entfernen: JAR löschen (optional `~/.local/share/Grinch` und `<instanz>/config/
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
     cmake --build build
     ctest --test-dir build --output-on-failure
-Ergebnis: `build/grinch-fabric-1.21.11-linux.jar`. Liegen Fabric-Loader/Mixin-Jars in einem Launcher-`libraries`-Ordner,
+Ergebnis: `build/grinch-fabric-1.21.11.jar`. Liegen Fabric-Loader/Mixin-Jars in einem Launcher-`libraries`-Ordner,
 werden sie automatisch genutzt (sonst `-DGRINCH_FABRIC_LOADER_JAR=... -DGRINCH_FABRIC_MIXIN_JAR=...`);
 ohne sie wird gegen Compile-Stubs aus `fabric/stubs` gebaut (nicht im JAR enthalten).
 

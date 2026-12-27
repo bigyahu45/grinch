@@ -13,7 +13,7 @@
 #include "core/theme.h"
 
 #include <GL/gl.h>
-#include <pthread.h>
+#include <thread>
 #include "imgui.h"
 #include "backends/imgui_impl_opengl3.h"
 
@@ -36,12 +36,12 @@ InternalGame& gameAdapter() {
 
 static int g_tries = 0;
 static bool g_failed = false;
-static pthread_t g_renderThread;
+static std::thread::id g_renderThread;
 static bool g_haveRenderThread = false;
 static uint64_t g_initStarted = 0;
 
 bool acceptsInput() {
-  return g_ready && g_haveRenderThread && pthread_equal(pthread_self(), g_renderThread);
+  return g_ready && g_haveRenderThread && std::this_thread::get_id() == g_renderThread;
 }
 
 // ---------------------------------------------------------------- draw list bridge
@@ -95,7 +95,7 @@ static void ensureInit() {
   void* window = glfw::api.getCurrentContext ? glfw::api.getCurrentContext() : nullptr;
   if (!window) { if (g_tries % 300 == 0) dlogf("internal: no current GLFW context yet"); return; }
   dlogf("internal: adapter ready, window=%p, creating ImGui", window);
-  g_renderThread = pthread_self();
+  g_renderThread = std::this_thread::get_id();
   g_haveRenderThread = true;
   g_window = window;
 
