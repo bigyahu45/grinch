@@ -493,7 +493,8 @@ static bool g_onlyOn = false;
 static int g_doomed = 0;         // macro to delete once its settings are drawn
 static bool g_layout = false;    // the HUD layout editor instead of the window
 static char g_search[96] = "";
-static ImVec2 g_pos{ -1.f, -1.f };
+static ImVec2 g_pos{ -1.f, -1.f };  // where it was dragged to; -1: in the middle
+static ImVec2 g_drawn{ 0.f, 0.f };  // where it is: a small game window moves it, but only for now
 static constexpr ImGuiWindowFlags kBare = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse;
 
@@ -726,7 +727,7 @@ static void macroList(float w) {
     const float sw = kBox + 20.f, kw = textW(g_fSmall, key.c_str()) + 10.f;
     std::string steps;
     for (auto& s : m.steps) steps += (steps.empty() ? "" : ", ") + stepText(s);
-    if (listRow("##macro", m.name, steps.empty() ? "Nothing to press yet" : steps, g_sel[PMacros] == macroSel(m), m.enabled, w, sw + kw)) {
+    if (listRow("##macro", m.name.empty() ? "Unnamed" : m.name, steps.empty() ? "Nothing to press yet" : steps, g_sel[PMacros] == macroSel(m), m.enabled, w, sw + kw)) {
       g_sel[PMacros] = macroSel(m);
       g_detail = true;
     }
@@ -950,7 +951,7 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   }
   const HudElement* he = m ? hudElement(m->id) : nullptr;
   const bool own = m && (m->id == "friends" || m->id == "macros");
-  std::string title = macro ? macro->name : appearance ? "Appearance" : m->id == "friends" ? "Friend settings" : g_page == PHud && he ? he->label : m->name;
+  std::string title = macro ? (macro->name.empty() ? "Unnamed" : macro->name) : appearance ? "Appearance" : m->id == "friends" ? "Friend settings" : g_page == PHud && he ? he->label : m->name;
   text(dl, g_fTitle, { x, y }, kText, fit(g_fTitle, title, cw - (m && !own ? 34.f : 0.f)).c_str());
   ImGui::PushID(id.c_str());
   if (m && !own) starButton(*m, { x + cw - 26.f, y }, 28.f);
@@ -1007,9 +1008,15 @@ static void dragWindow(const char* id, ImVec2 p, ImVec2 size) {
   ImGui::SetCursorScreenPos(p);
   ImGui::InvisibleButton(id, { std::max(1.f, size.x), std::max(1.f, size.y) });
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.f)) {
-    g_pos.x += ImGui::GetIO().MouseDelta.x;
-    g_pos.y += ImGui::GetIO().MouseDelta.y;
+    g_pos = { std::max(0.f, g_drawn.x + ImGui::GetIO().MouseDelta.x), std::max(0.f, g_drawn.y + ImGui::GetIO().MouseDelta.y) };
+    g_drawn = g_pos;
   }
+}
+
+// "On" also keeps a row that was switched off just now, but does not start with one.
+static void keepOnlyOn() {
+  if (!g_onlyOn || g_page >= PFavorites) return;
+  if (Module* m = client().mm().byId(g_sel[g_page].c_str()); m && !m->enabled.load()) g_sel[g_page].clear();
 }
 
 static void drawRail(ImVec2 p, float w, float h) {
@@ -1026,7 +1033,7 @@ static void drawRail(ImVec2 p, float w, float h) {
     if (i == PFavorites || i == PFriends) { y += 14.f; }
     ImVec2 a{ p.x + 10.f, y }, b{ p.x + w - 10.f, y + rowH - 2.f };
     ImGui::SetCursorScreenPos(a);
-    if (ImGui::InvisibleButton(kPageNames[i], { b.x - a.x, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); }
+    if (ImGui::InvisibleButton(kPageNames[i], { b.x - a.x, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); keepOnlyOn(); }
     const bool hov = ImGui::IsItemHovered(), sel = g_page == i && !g_search[0];
     if (sel || hov) block(dl, a, b, sel ? kRaised : kHover, false);
     ImFont* f = sel ? g_fStrong : g_fMain;
@@ -1096,7 +1103,7 @@ static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mod
       r -= bw;
     } else if (q.empty() && g_page < PFavorites) {
       int k = segments("##filter", { "All", "On" }, g_onlyOn ? 1 : 0, { r - 92.f, top }, 92.f, ch);
-      if (k >= 0) g_onlyOn = k == 1;
+      if (k >= 0) { g_onlyOn = k == 1; keepOnlyOn(); }
       r -= 92.f;
     }
   }
@@ -1132,13 +1139,13 @@ static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mod
 static void drawWindow() {
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
   const float W = std::floor(std::min(1060.f, disp.x - 24.f)), H = std::floor(std::min(680.f, disp.y - 24.f));
-  if (g_pos.x < 0.f) g_pos = { std::floor((disp.x - W) * 0.5f), std::floor((disp.y - H) * 0.5f) };
-  g_pos.x = std::clamp(g_pos.x, 0.f, std::max(0.f, disp.x - W));
-  g_pos.y = std::clamp(g_pos.y, 0.f, std::max(0.f, disp.y - H));
+  if (W < 1.f || H < 1.f) return; // minimized
+  g_drawn = g_pos.x < 0.f ? ImVec2((disp.x - W) * 0.5f, (disp.y - H) * 0.5f) : g_pos;
+  g_drawn = { std::floor(std::clamp(g_drawn.x, 0.f, disp.x - W)), std::floor(std::clamp(g_drawn.y, 0.f, disp.y - H)) };
   const bool wide = W >= 800.f;
   const float railW = W >= 900.f ? 172.f : 148.f;
 
-  ImGui::SetNextWindowPos({ std::floor(g_pos.x), std::floor(g_pos.y) }, ImGuiCond_Always);
+  ImGui::SetNextWindowPos(g_drawn, ImGuiCond_Always);
   ImGui::SetNextWindowSize({ W, H }, ImGuiCond_Always);
   ImGui::Begin("##menu", nullptr, kBare);
   ImVec2 p = ImGui::GetWindowPos();
@@ -1249,7 +1256,9 @@ static void drawHudHandles() {
 static void drawLayout() {
   drawHudHandles();
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
-  const char* hint = "Drag HUD elements into place";
+  bool any = false;
+  for (auto& he : kHudElements) if (Module* m = client().mm().byId(he.id)) any |= m->enabled.load();
+  const char* hint = any ? "Drag HUD elements into place" : "Nothing to move yet: switch on an element on the HUD page";
   const float h = 52.f, bw = buttonW("Done"), w = textW(g_fSmall, hint) + bw + 56.f;
   ImGui::SetNextWindowPos({ std::floor((disp.x - w) * 0.5f), disp.y - h - 24.f }, ImGuiCond_Always);
   ImGui::SetNextWindowSize({ w, h }, ImGuiCond_Always);
