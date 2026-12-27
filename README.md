@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.23-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.23-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.24-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.24-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.23**
+**Neueste Version: 0.24**
 
-Diagnose: Die Mod schreibt `[Grinch 0.23] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.24] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -97,6 +97,11 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 
 ![Makros](bilder/makros.png)
 
+0.24: Schlankeres Aussehen und die Mod-Datei per Knopf.
+
+- Menü und `Grinch.exe` sind flach und fein: Haarlinien statt 3D-Kanten, schmale Regler, kleine Kästchen mit Haken. Farbe gibt es nur dort, wo etwas an ist. Anordnung und Farbbalken bleiben.
+- `Grinch.exe` hat einen zweiten Knopf: „Neueste Mod-Datei (.jar) herunterladen“. Er holt die neueste Mod, prüft SHA-256, legt sie in den Ordner Downloads und zeigt sie im Explorer.
+
 ## Grinch.exe
 ![Fenster](bilder/exe.png)
 
@@ -104,6 +109,8 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 2. EXE aus `injectebles/` starten. Das Spiel erscheint dort von selbst.
 3. „Grinch laden“ drücken.
 4. In einer Welt Rechte Shift drücken.
+
+Wer lieber die Mod nimmt, drückt „Neueste Mod-Datei (.jar) herunterladen“ und legt die Datei aus den Downloads in den Ordner `mods`. Dafür muss kein Minecraft laufen. Nur einen der beiden Wege benutzen.
 
 Die EXE aktualisiert sich selbst, beim Start und vor jedem Laden. In einem Minecraft, in dem Grinch schon läuft, gilt die neue Version erst nach dessen Neustart. Die EXEs bis 0.22 können das noch nicht: `Grinch.exe` einmal neu herunterladen.
 

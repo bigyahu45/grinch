@@ -39,4 +39,9 @@ inline bool newer(const std::string& a, const std::string& b) {
 inline bool isSha256(const std::string& s) {
   return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
+// Becomes a file name on this computer: no folders, nothing but a Grinch JAR.
+inline bool isJar(const std::string& s) {
+  return s.size() > 11 && s.size() < 64 && s.rfind("grinch-", 0) == 0 && s.compare(s.size() - 4, 4, ".jar") == 0 &&
+         s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") == std::string::npos;
+}
 } // namespace manifest

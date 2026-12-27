@@ -3,6 +3,7 @@
 #include "manifest.h"
 #include <winhttp.h>
 #include <bcrypt.h>
+#include <shlobj.h>
 #include <cstdio>
 #include <stdexcept>
 #include <vector>
@@ -120,6 +121,26 @@ std::wstring installUpdate(const Update& u) {
     if (replace(dir + L"\\Grinch.exe", exe)) return dir + L"\\Grinch.exe";
   }
   fail("Die neue Version l\xC3\xA4sst sich nicht speichern");
+}
+
+std::wstring downloadMod() {
+  const std::string m = get(L"jars/latest.properties", 64 * 1024);
+  const std::string name = manifest::value(m, "release.file"), hash = manifest::value(m, "release.sha256");
+  if (!manifest::isJar(name) || !manifest::isSha256(hash)) fail("Die Angaben zur neuesten Version sind unlesbar");
+  const std::wstring file(name.begin(), name.end()); // plain ASCII, see isJar
+  const std::string jar = get(L"jars/" + file, kMaxExe);
+  if (jar.rfind("PK", 0) != 0 || sha256(jar) != hash) fail("Der Download ist besch\xC3\xA4" "digt");
+  PWSTR dir = nullptr;
+  std::wstring path;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_CREATE, nullptr, &dir))) path = std::wstring(dir) + L"\\" + file;
+  CoTaskMemFree(dir);
+  const std::wstring fresh = path + L".neu"; // never half a JAR under the real name
+  if (path.empty() || !write(fresh, jar)) fail("Die Datei l\xC3\xA4sst sich nicht in deinen Downloads speichern");
+  if (!MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    DeleteFileW(fresh.c_str());
+    fail("Die Datei l\xC3\xA4sst sich nicht in deinen Downloads speichern");
+  }
+  return path;
 }
 
 void cleanUpdate() {
