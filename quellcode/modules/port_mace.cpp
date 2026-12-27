@@ -1057,25 +1057,43 @@ struct PearlFollowB : Behavior {
   uint64_t pearlHandle_ = 0;
   Vec3 theirLanding_ = Vec3(0, 1e9f, 0);
   int stage_ = 0; // 0 scan, 1 wait delay, 2 thrown (swap-back pending), 3 done
-  void onEnable(Module&) override { stage_ = 0; pearlHandle_ = 0; }
+  std::unordered_map<uint64_t, uint64_t> thrower_; // pearl -> player nearest to it when we first saw it (0 = none, kUs = us)
+  static constexpr uint64_t kUs = ~0ull; // handles are small numbers
+  void onEnable(Module&) override { stage_ = 0; pearlHandle_ = 0; thrower_.clear(); }
+  void onDisable(Module&) override { if (Game* g = client().game()) swap_.back(*g, client().snap().self); }
+  void trackThrowers(const GameSnapshot& s) {
+    std::unordered_map<uint64_t, uint64_t> keep;
+    for (auto& e : s.entities) {
+      if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+      auto it = thrower_.find(e.handle);
+      if (it != thrower_.end()) { keep.insert(*it); continue; }
+      float best = 6.f, mine = e.pos.distTo(s.self.eye); // a pearl flies up to 1.5 blocks a tick
+      uint64_t who = 0;
+      if (mine < best) { best = mine; who = kUs; }
+      for (auto& p : s.entities)
+        if (p.kind == EntKind::Player && !p.dead && e.pos.distTo(p.pos + Vec3(0, p.size.y * 0.85f, 0)) < best) {
+          best = e.pos.distTo(p.pos + Vec3(0, p.size.y * 0.85f, 0));
+          who = p.handle;
+        }
+      keep[e.handle] = who;
+    }
+    thrower_.swap(keep);
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (m.bval("pearl-follow-only-on-ground") && !s.self.onGround) return;
+    trackThrowers(s);
+    if (stage_ == 0 && m.bval("pearl-follow-only-on-ground") && !s.self.onGround) return;
     if (stage_ == 0) {
       // an enemy pearl in flight within the thrower range
       for (auto& e : s.entities) {
         if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
         if (e.pos.distTo(s.self.pos) > m.fval("pearl-follow-thrower-range")) continue;
-        if (m.bval("pearl-follow-target-only")) {
-          // only pearls thrown by our locked target: an enemy player near its origin
-          bool fromTarget = false;
-          for (auto& p : s.entities) {
-            if (p.kind != EntKind::Player || p.dead) continue;
-            if (p.pos.distTo(e.prevPos) < 4.f) { fromTarget = true; break; }
-          }
-          if (!fromTarget) continue;
-        }
+        uint64_t by = thrower_[e.handle];
+        if (by == kUs) continue; // our own
+        const EntityInfo* thrower = by ? byHandle(s, by) : nullptr;
+        if (thrower && !isEnemyOf(s, *thrower, false)) continue; // a friend's
+        if (m.bval("pearl-follow-target-only") && !tgt::isTarget(s, by)) continue;
         Vec3 v = e.pos - e.prevPos; // per-tick pearl velocity
         Vec3 landing = simulatePearl(e.pos, v, 200);
         float dUs = landing.distTo(s.self.pos);
