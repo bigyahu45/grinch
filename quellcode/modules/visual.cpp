@@ -839,7 +839,11 @@ struct TargetIndicatorB : Behavior {
     if (!w2s(snap, p, sp)) return;
     float pulse = std::sin((float)(nowMs() % 600) / 600.f * 6.2831853f) * 3.f;
     uint32_t col = m.bval("target-indicator-override-visual-colors") ? theme::accent() : theme::RED;
-    if (m.enumVal("target-indicator-type") == "Ring") {
+    if (m.enumVal("target-indicator-mode") == "Square") {
+      const float r = 16.f + pulse;
+      if (m.enumVal("target-indicator-type") == "Circle") dl.rectFilled(sp - Vec2(r, r), sp + Vec2(r, r), withAlpha(col, 0x40), 0.f);
+      dl.rectOutline(sp - Vec2(r, r), sp + Vec2(r, r), col, 1.6f, 0.f);
+    } else if (m.enumVal("target-indicator-type") == "Ring") {
       dl.circle(sp, 18.f + pulse, col, 28, 1.6f);
       dl.circle(sp, 13.f - pulse * 0.5f, withAlpha(col, 0x80), 24, 1.f);
     } else {
