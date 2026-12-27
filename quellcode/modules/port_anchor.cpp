@@ -1956,6 +1956,12 @@ struct AntiWebB : Behavior {
   bool scoop_ = false;
   Swapper sw_;
   uint64_t giveUpAt_ = 0, scoopAt_ = 0;
+  static bool inWeb(Module& m, Game& g, const GameSnapshot& s) {
+    float hw = m.bval("anti-web-partial-webs") ? 0.3f : 0.f;
+    for (float dx : { -hw, hw }) for (float dz : { -hw, hw }) for (float dy : { 0.f, 1.f })
+      if (isId(itemAt(g, blockCoord(s.self.pos + Vec3(dx, dy, dz))), "cobweb")) return true;
+    return false;
+  }
   void done(Module& m, Game& g, const GameSnapshot& s) { scoop_ = false; sw_.finish(g, s.self, m.bval("anti-web-swap-back")); }
   void onDisable(Module&) override { if (Game* g = client().game(); g && scoop_) sw_.back(*g, client().snap().self); scoop_ = false; }
   // A bucket ignores the clicked block and aims along the player's rotation.
@@ -1973,7 +1979,7 @@ struct AntiWebB : Behavior {
     bool legit = m.enumVal("anti-web-mode") == "Legit";
     if (scoop_) { // the water has washed the web away: take it back
       if (nowMs() > giveUpAt_ || !isId(s.self.heldName, "bucket")) { done(m, g, s); return; }
-      if (nowMs() < scoopAt_) return; // let the water flow first
+      if (nowMs() < scoopAt_ && inWeb(m, g, s)) return; // water moves one block every 5 ticks: wait until the web is gone
       // our source: with a web at head height it lands beside or above us, not at our feet
       const Vec3 me = blockCoord(s.self.pos);
       Vec3 src;
@@ -1987,20 +1993,15 @@ struct AntiWebB : Behavior {
       step_.reset();
       return;
     }
-    bool partial = m.bval("anti-web-partial-webs");
-    float hw = partial ? 0.3f : 0.f;
-    bool inWeb = false;
-    for (float dx : { -hw, hw }) for (float dz : { -hw, hw }) for (float dy : { 0.f, 1.f })
-      if (isId(itemAt(g, blockCoord(s.self.pos + Vec3(dx, dy, dz))), "cobweb")) inWeb = true;
-    if (!inWeb) return;
+    if (!inWeb(m, g, s)) return;
     if (legit && !isId(lookedAtBlock(g, s), "cobweb")) return; // you aim, it clicks
     if (m.enumVal("anti-web-swap") == "Normal") {
       if (hotbarFind(s.self, "water_bucket") < 0 || !sw_.swapTo(g, s.self, "water_bucket", 3000)) return;
     } else if (!holdingLike(s.self, "water_bucket")) return;
     bucket(g, s, legit);
     scoop_ = true;
-    giveUpAt_ = nowMs() + 1500;
-    scoopAt_ = nowMs() + 150;
+    giveUpAt_ = nowMs() + 2000;
+    scoopAt_ = nowMs() + 900;
     step_.reset();
   }
 };
