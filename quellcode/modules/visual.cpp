@@ -740,7 +740,6 @@ struct RadarB : Behavior {
     Vec2 corner = hudbox::place(m, snap, radius * 2.f, radius * 2.f, 24.f, (float)snap.windowH - 24.f - radius * 2.f);
     Vec2 center(corner.x + radius, corner.y + radius);
 
-    float yaw = snap.cameraYaw * 0.017453292f; // radar rotates with the view
     float dist = std::max(1.f, m.fval("radar-distance"));
     std::string type = m.enumVal("radar-target-type");
 
@@ -758,11 +757,7 @@ struct RadarB : Behavior {
       Vec3 rel = e.pos - snap.self.pos;
       float d = std::sqrt(rel.x * rel.x + rel.z * rel.z);
       if (d > dist) continue;
-      // rotate into view space (forward = up)
-      float ang = std::atan2(rel.x, -rel.z) - yaw;
-      float rx = std::sin(ang) * (d / dist) * radius;
-      float ry = -std::cos(ang) * (d / dist) * radius;
-      Vec2 p = center + Vec2(rx, ry);
+      Vec2 p = center + mapOffset(rel, snap.cameraYaw) * (radius / dist); // turns with the view
       if ((p - center).length() > radius - 3.f) {
         Vec2 dir = (p - center).normalized();
         p = center + dir * (radius - 4.f);
