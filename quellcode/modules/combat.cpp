@@ -348,21 +348,28 @@ REGISTER_BEHAVIOR(ReachB, "reach");
 namespace {
 struct BacktrackB : Behavior {
   bool lagging_ = false;
-  uint64_t lagStart_ = 0;
+  uint64_t lagStart_ = 0, nextLag_ = 0;
   float latency_ = -1.f; // rolled per lag session from the [Latency min, Latency max] window
+  void stop(Game& game) { // let the held packets through
+    if (!lagging_) return;
+    lagging_ = false;
+    game.holdFakeLag(false);
+    setFakeLagging(false);
+    nextLag_ = nowMs() + 100;
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     // track positions for every player every frame (render state is computed in helpers)
     for (auto& e : snap.entities)
       if (e.kind == EntKind::Player && !e.dead) trackPosition(e.handle, e.pos);
 
     if (!m.enabled.load()) {
-      if (lagging_) { game.holdFakeLag(false); lagging_ = false; }
+      stop(game);
       return;
     }
-    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) return;
-    if (m.bval("backtrack-weapons-only") && !holdingWeaponX(snap)) return;
+    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) { stop(game); return; }
+    if (m.bval("backtrack-weapons-only") && !holdingWeaponX(snap)) { stop(game); return; }
     if (m.bval("backtrack-require-click") && !client().mouseDown(0)) {
-      if (lagging_) { game.holdFakeLag(false); lagging_ = false; }
+      stop(game);
       return;
     }
     // Only lag while an enemy is inside the [Range min, Range max] band
@@ -374,16 +381,15 @@ struct BacktrackB : Behavior {
       float rmax = m.fval("backtrack-range-max");
       want = d >= rmin && d <= rmax;
     }
-    if (want && !lagging_) {
+    // the held time is the latency: over it, the packets go through and a new hold starts
+    if (lagging_ && (!want || nowMs() - lagStart_ >= (uint64_t)latency_)) stop(game);
+    else if (want && !lagging_ && nowMs() >= nextLag_) {
       lagging_ = true;
       lagStart_ = nowMs();
       // roll this session's hold window (ms)
       float lo = m.fval("backtrack-latency-min"), hi = m.fval("backtrack-latency-max");
-      latency_ = hi > lo ? (float)rng().range((double)lo, (double)hi) : -1.f;
+      latency_ = hi > lo ? (float)rng().range((double)lo, (double)hi) : lo;
       setFakeLagging(true);
-    } else if (!want && lagging_) {
-      lagging_ = false;
-      setFakeLagging(false);
     }
     if (lagging_) game.holdFakeLag(true);
   }
@@ -395,7 +401,7 @@ struct BacktrackB : Behavior {
   // ghost box at the backtracked position while lagging
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load() || !lagging_) return;
-    float delay = latency_ >= 0.f ? latency_ : m.fval("backtrack-delay");
+    float delay = latency_;
     Module* r = client().mm().byId("reach");
     bool showReach = r && r->enabled.load() && r->bval("reach-show-backtrack");
     if (!showReach) return;
