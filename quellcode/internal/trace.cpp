@@ -8,6 +8,9 @@
 //   macros <json>        the player's own macros, as in the profile
 //   menu <0|1>           opens or closes the menu
 //   tour <dir> <a> <b>   a picture of the settings of module a to b-1 in the menu, one more for every 380 px of scrolling
+//   all <0|1>            every module on or off
+//   perf                 frame rate and memory of the game
+//   sh <command>         a shell command next to the game
 //   end                  one result line: the module's actions, draw calls and toasts
 #include "internal/trace.h"
 #include "internal/internal.h"
@@ -156,6 +159,15 @@ void run(const std::string& line) {
   }
   else if (op == "macros") { std::string j; std::getline(in, j); client().macros.load(nlohmann::json::parse(j)); }
   else if (op == "menu") { int on = 0; in >> on; client().setMenuOpen(on != 0); }
+  else if (op == "all") { int on = 0; in >> on; for (auto& m : client().mm().modules) m->setEnabled(on != 0); }
+  else if (op == "perf") {
+    std::ifstream f("/proc/self/statm");
+    long size = 0, rss = 0; f >> size >> rss;
+    int on = 0;
+    for (auto& m : client().mm().modules) on += m->enabled.load();
+    dlogf("LOG perf %d fps | %ld MB | %d modules on | menu %d | %s", client().fps, rss * 4 / 1024, on, (int)client().menuOpen.load(), scene().substr(0, 60).c_str());
+  }
+  else if (op == "sh") { std::string c; std::getline(in, c); (void)!std::system(("(" + c + ") >/dev/null 2>&1 &").c_str()); }
   else if (op == "tour") {
     std::string dir; size_t a = 0, b = 0; in >> dir >> a >> b;
     std::vector<std::string> steps;
