@@ -876,9 +876,9 @@ struct AutoCrystalB : Behavior {
   Vec3 crystal_;
   bool switch_ = false; // Switch: crystals in hand once after enabling
   void onEnable(Module& m) override { phase_ = Idle; switch_ = m.bval("auto-crystal-switch"); }
-  void onDisable(Module& m) override { // Always Break Last off: the crystal under the crosshair still goes
+  void onDisable(Module& m) override { // Always Break Last: the crystal under the crosshair still goes
     Game* g = client().game();
-    if (!g || m.bval("auto-crystal-always-break-last")) return;
+    if (!g || !m.bval("auto-crystal-always-break-last")) return;
     const GameSnapshot& s = client().snap();
     const EntityInfo* c = byHandle(s, g->crosshairEntity());
     if (s.inGame && c && c->kind == EntKind::Crystal && !c->dead) { g->attack(c->handle); registerAttack(c->handle); }
