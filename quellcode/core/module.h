@@ -36,7 +36,11 @@ struct Setting {
     Setting s; s.type = SettingType::Bool; s.id = std::move(id); s.label = std::move(label); s.b = def; s.tooltip = std::move(tt); return s;
   }
   static Setting Float(std::string id, std::string label, float def, float min, float max, float step, int dec, std::string tt = "") {
-    Setting s; s.type = SettingType::Float; s.id = std::move(id); s.label = std::move(label); s.f = def; s.min = min; s.max = max; s.step = step; s.decimals = dec; s.tooltip = std::move(tt); return s;
+    Setting s; s.type = SettingType::Float; s.id = std::move(id); s.label = std::move(label); s.f = def; s.min = min; s.max = max; s.step = step; s.decimals = dec; s.tooltip = std::move(tt);
+    // enough digits for a small range such as 0.1 to 2, or the slider only knows 0, 1 and 2
+    auto exact = [&](float v) { const double p = std::pow(10.0, s.decimals); return std::fabs(std::round(v * p) / p - v) < 1e-5; };
+    while (max - min <= 10.f && s.decimals < 3 && !(exact(def) && exact(min) && exact(max))) s.decimals++;
+    return s;
   }
   static Setting Enum(std::string id, std::string label, std::vector<std::string> opts, int def, std::string tt = "") {
     Setting s; s.type = SettingType::Enum; s.id = std::move(id); s.label = std::move(label); s.options = std::move(opts); s.i = def; s.tooltip = std::move(tt); return s;
