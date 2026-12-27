@@ -84,7 +84,7 @@ struct AntiBotB : Behavior {
           e.tabLatency == 0 && ageMs >= (int)m.fval("anti-bot-ping-grace"))
         veto = true; // survival/adventure at exactly 0 ms: a server-side fake
 
-      bool bot = veto || !t.validated;
+      bool bot = veto || (m.bval("anti-bot-mode-packet") && !t.validated);
       if (m.bval("anti-bot-always-invisible") && !t.everNotInvisible) bot = true;
       if (m.bval("anti-bot-always-stationary") && !t.everMoved) bot = true;
       if (m.bval("anti-bot-never-on-ground") && !t.everGround) bot = true;
