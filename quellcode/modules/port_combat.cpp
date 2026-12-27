@@ -1335,7 +1335,7 @@ struct TotemHitB : Behavior {
       if (t && t->kind == EntKind::Player) g.setSprint(true);
     }
   }
-  void onDisable(Module& m) override { lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
 };
 REGISTER_BEHAVIOR(TotemHitB, "totem-hit");
 } // namespace
