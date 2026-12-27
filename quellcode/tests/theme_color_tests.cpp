@@ -2,6 +2,8 @@
 #include "core/client.h"
 #include "core/behaviors.h"
 #include "modules/helpers.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -61,7 +63,40 @@ int main() {
   client().applyThemeColor();
   const uint32_t red = theme::accent();
   CHECK((red & 0xFFFFFF) != (theme::ACCENT & 0xFFFFFF));
-  CHECK(theme::tint(theme::INK) != theme::INK);
+  Setting* tone = mm.byId("options")->find("options-gui-tone");
+
+  // readable on every step from black to white
+  auto contrast = [](uint32_t a, uint32_t b) {
+    auto lum = [](uint32_t c) {
+      auto f = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+      return 0.2126f * f(theme::r(c)) + 0.7152f * f(theme::g(c)) + 0.0722f * f(theme::b(c)) + 0.05f;
+    };
+    const float x = lum(a), y = lum(b);
+    return x > y ? x / y : y / x;
+  };
+  for (int t = 0; t <= 100; t++) {
+    tone->f = (float)t;
+    client().applyThemeColor();
+    const uint32_t bg = theme::tint(theme::INK);
+    const float a = contrast(theme::text(), bg), b = contrast(theme::textDim(), bg), c = contrast(theme::textFaint(), bg);
+    if (a < 4.5f || b < 3.9f || c < 3.f) { std::printf("FAIL tone %d: contrast %.1f %.1f %.1f\n", t, a, b, c); ++failures; }
+    CHECK(theme::r(bg) == theme::g(bg) && theme::g(bg) == theme::b(bg)); // no color in the surfaces
+  }
+  tone->f = 100.f;
+  client().applyThemeColor();
+  CHECK(theme::tint(theme::INK) == 0xFFFFFFFF && theme::text() == 0xFF141414);
+  tone->f = theme::kDefaultTone;
+  client().applyThemeColor();
+
+  // whatever goes in, only pastels, greys, black and white come out, and a second time changes nothing
+  for (int h = 0; h < 360; h += 7)
+    for (float sat = 0.f; sat <= 1.f; sat += 0.1f)
+      for (float val = 0.f; val <= 1.f; val += 0.1f) {
+        const uint32_t in = theme::hsv((float)h, sat, val, 0x80), out = theme::pastel(in);
+        const float hi = std::max({ theme::r(out), theme::g(out), theme::b(out) }), lo = std::min({ theme::r(out), theme::g(out), theme::b(out) });
+        if ((hi >= 0.06f && (hi - lo) / hi > theme::kPastel + 0.02f) || theme::pastel(out) != out || out >> 24 != 0x80) { std::printf("FAIL pastel %08X -> %08X\n", in, out); ++failures; }
+      }
+  for (int h = 0; h < 360; h++) CHECK(theme::pastel(theme::hueColor((float)h)) == theme::hueColor((float)h));
 
   int accented = 0;
   for (auto& m : mm.modules) {
@@ -79,9 +114,9 @@ int main() {
   Module& esp = *mm.byId("player-esp");
   esp.enabled = true;
   esp.find("player-esp-health-bar")->b = true;
-  esp.find("player-esp-health-low")->color = 0xFF010203; esp.find("player-esp-health-high")->color = 0xFF010203;
+  esp.find("player-esp-health-low")->color = 0xFFD2E1FF; esp.find("player-esp-health-high")->color = 0xFFD2E1FF;
   draw(esp);
-  CHECK(has(red) && has(0x010203));
+  CHECK(has(red) && has(0xD2E1FF));
   s.entities[0].teamColor = 0xFF123456;
   draw(esp);
   CHECK(has(0x123456));                                  // team color by default

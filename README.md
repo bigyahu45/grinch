@@ -3,17 +3,19 @@ a minecraft client
 
 ![Menü](bilder/menu.png)
 
+![Menü in Weiß und Rosa](bilder/menu-hell.png)
+
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.20-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.20-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.21-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.21-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
-  - `grinch-0.20-windows.exe` – lädt Grinch in ein laufendes Minecraft
+  - `grinch-0.21-windows.exe` – lädt Grinch in ein laufendes Minecraft
 
-**Neueste Version: 0.20**
+**Neueste Version: 0.21**
 
-Diagnose: Die Mod schreibt `[Grinch 0.20] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.21] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -68,6 +70,12 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Falsche Zeichen statt Umlauten sind damit weg. Die Option `--no-pause` gibt es nicht mehr.
 - An der Mod selbst hat sich nichts geändert.
 - Getestet unter Wine, nicht auf einem echten Windows.
+
+0.21: Neues Aussehen, Farben zum Einstellen.
+- Menü neu gestaltet: Reiter oben, zwei Spalten mit Kästchen, Regler als gefüllte Balken, harte Kanten. HUD-Karten, Meldungen und Grinch.exe passen dazu.
+- Unter Settings → Appearance gibt es zwei Balken: einen für die Farbe (nur Pastelltöne) und einen von Schwarz bis Weiß. Die Schrift passt sich an und bleibt auf jeder Stufe lesbar.
+- Alles, was Grinch zeichnet, ist pastellig, auch ESP-Farben und alte Profile. Gespeicherte Farben werden dabei nicht überschrieben. Der Farbwähler der Module hat ebenfalls Balken: Farbe, Schwarz bis Weiß, Deckkraft.
+- Grinch.exe übernimmt die Farben aus dem Menü.
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)

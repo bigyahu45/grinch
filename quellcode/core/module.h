@@ -1,6 +1,7 @@
 // Module and setting definitions shared by the compact menu and saved profiles.
 #pragma once
 #include "core/util.h"
+#include "core/theme.h"
 #include <nlohmann/json.hpp>
 #include <mutex>
 #include <memory>
@@ -105,7 +106,7 @@ public:
   float fval(const char* sid) const { const Setting* s = find(sid); return s ? s->f : 0.f; }
   int ival(const char* sid) const { const Setting* s = find(sid); return s ? s->i : 0; }
   int kval(const char* sid) const { const Setting* s = find(sid); return s ? s->key : 0; }
-  uint32_t cval(const char* sid) const { const Setting* s = find(sid); return s ? s->color : 0xFFFFFFFFu; }
+  uint32_t cval(const char* sid) const { const Setting* s = find(sid); return s ? theme::pastel(s->color) : 0xFFFFFFFFu; }
   const char* sval(const char* sid) const { const Setting* s = find(sid); return s ? s->s.c_str() : ""; }
   std::string enumVal(const char* sid) const {
     const Setting* s = find(sid);

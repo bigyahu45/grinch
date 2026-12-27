@@ -31,16 +31,16 @@ void notify(Game& game, const std::string& text, uint32_t color, bool chat, bool
 Vec2 card(Module& m, const GameSnapshot& s, DrawList& dl, uint32_t color,
   const std::string& title, float width, float height, float defaultY) {
   Vec2 p = place(m, s, width, height, 16, defaultY);
-  dl.rectFilled(p, p + Vec2(width, height), opacity(theme::tint(theme::INK), 235), 7);
-  dl.rectOutline(p, p + Vec2(width, height), opacity(color, 100), 1, 7);
-  dl.rectFilled(p + Vec2(9, 11), p + Vec2(12, 27), color, 1.5f);
-  dl.text(p + Vec2(20, 10), title, theme::TEXT, 14);
+  dl.rectFilled(p, p + Vec2(width, height), opacity(theme::tint(theme::INK), 235), 0);
+  dl.rectOutline(p, p + Vec2(width, height), opacity(color, 100), 1, 0);
+  dl.rectFilled(p + Vec2(9, 11), p + Vec2(12, 27), color, 0);
+  dl.text(p + Vec2(20, 10), title, theme::text(), 14);
   return p;
 }
 void label(DrawList& dl, Vec2 at, const std::string& text, uint32_t color, float size = 12) {
   Vec2 extent = dl.textSize(text, size);
   Vec2 p(at.x - extent.x * .5f, at.y - extent.y - 5);
-  dl.rectFilled(p - Vec2(5, 3), p + extent + Vec2(5, 3), opacity(theme::tint(theme::INK), 220), 3);
+  dl.rectFilled(p - Vec2(5, 3), p + extent + Vec2(5, 3), opacity(theme::tint(theme::INK), 220), 0);
   dl.text(p, text, color, size);
 }
 void worldLine(DrawList& dl, const GameSnapshot& s, a::Position from, a::Position to, uint32_t color, float width = 1) {
@@ -174,7 +174,7 @@ public:
     }
     if (m.bval("prime-chunk-finder-status") && bh::hudbox::shown(m)) {
       auto p = card(m, s, dl, color, "Prime Chunk Finder", 290, 66, 118);
-      dl.text(p + Vec2(12, 38), status_, theme::TEXT_DIM, 12);
+      dl.text(p + Vec2(12, 38), status_, theme::textDim(), 12);
     } else m.hudW = m.hudH = 0;
   }
 };
@@ -452,7 +452,7 @@ public:
         Vec2 target;
         if (w2s(s, vec(center), target)) {
           if (m.bval("player-bypass-tracers")) dl.line({s.windowW * .5f, s.windowH * .5f}, target, opacity(color, 150), 1);
-          if (m.bval("player-bypass-labels")) label(dl, target, "Possible activity  /  " + coordinates(center), theme::TEXT);
+          if (m.bval("player-bypass-labels")) label(dl, target, "Possible activity  /  " + coordinates(center), theme::text());
         }
       }
       if (m.bval("player-bypass-waypoints")) for (const auto& mark : waypoints_) {
@@ -462,7 +462,7 @@ public:
       if (m.bval("player-bypass-mark-clues")) for (const auto& point : points_) {
         Vec2 p; if (!w2s(s, vec(point.p), p)) continue;
         dl.circle(p, 4, opacity(color, 220), 16, 1.4f);
-        if (m.bval("player-bypass-labels")) label(dl, p, point.text + " / " + std::to_string(s.time >= point.at ? (s.time - point.at) / 1000 : 0) + "s", theme::TEXT_DIM, 11);
+        if (m.bval("player-bypass-labels")) label(dl, p, point.text + " / " + std::to_string(s.time >= point.at ? (s.time - point.at) / 1000 : 0) + "s", theme::textDim(), 11);
       }
       if (focusView && m.bval("player-bypass-flight-circle")) {
         auto center = focusView->center; center.y = height;
@@ -491,16 +491,16 @@ public:
     bool mini = m.bval("player-bypass-mini-map");
     float heightPx = mini ? 256.f : 130.f;
     auto p = card(m, s, dl, color, "Player Bypass", 310, heightPx, 194);
-    dl.text(p + Vec2(12, 38), status_, theme::TEXT_DIM, 12);
+    dl.text(p + Vec2(12, 38), status_, theme::textDim(), 12);
     std::string refinement = !m.bval("player-bypass-pinpoint") ? "Age ranking disabled" : !worker_.running() ? "Age ranking unavailable" : fit_ ? ("Age ranking: " + std::to_string(fit_->progress()) + "%  /  " + std::to_string(fit_->uniqueChunks) + " chunks") : (worker_.busy() ? "Age ranking: computing" : "Age ranking: collecting observations");
-    dl.text(p + Vec2(12, 58), refinement, fit_ && fit_->pinpointed ? color : theme::TEXT, 12);
-    dl.text(p + Vec2(12, 78), "Estimated activity; player and Y unconfirmed", theme::TEXT_DIM, 11);
+    dl.text(p + Vec2(12, 58), refinement, fit_ && fit_->pinpointed ? color : theme::text(), 12);
+    dl.text(p + Vec2(12, 78), "Estimated activity; player and Y unconfirmed", theme::textDim(), 11);
     std::string survey = m.bval("player-bypass-survey") ? survey_.status() : "Return survey disabled";
     if (survey.size() > 45) survey = survey.substr(0, 42) + "...";
-    dl.text(p + Vec2(12, 99), survey, theme::TEXT_DIM, 11);
+    dl.text(p + Vec2(12, 99), survey, theme::textDim(), 11);
     if (mini) {
       Vec2 origin = p + Vec2(12, 126); constexpr float cell = 5.f;
-      dl.rectFilled(origin, origin + Vec2(105, 105), opacity(theme::tint(theme::RAISED), 230), 3);
+      dl.rectFilled(origin, origin + Vec2(105, 105), opacity(theme::tint(theme::RAISED), 230), 0);
       a::Chunk center = focusView ? focusView->peak : a::chunkOf(pos(s.self.pos));
       auto plot = [&](a::Chunk c, uint32_t col) {
         int x = c.x - center.x + 10, z = c.z - center.z + 10;
@@ -511,14 +511,14 @@ public:
         for (const auto& ranked : survey_.ranking()) if (ranked.second == survey_.ranking().front().second) plot(ranked.first, theme::GREEN);
       if (guide_) plot(*guide_, theme::YELLOW);
       plot(a::chunkOf(pos(s.self.pos)), theme::WHITE);
-      dl.text(p + Vec2(130, 132), "CANDIDATE GRID", theme::TEXT_DIM, 10);
-      dl.text(p + Vec2(130, 153), focusView ? coordinates(focusView->center) : "No candidate area", theme::TEXT, 11);
+      dl.text(p + Vec2(130, 132), "CANDIDATE GRID", theme::textDim(), 10);
+      dl.text(p + Vec2(130, 153), focusView ? coordinates(focusView->center) : "No candidate area", theme::text(), 11);
       const char* legend = focusView && focusView->narrowed ? "Narrowed to 3 x 3" :
         area && area->uniform ? "Search boundary" : "Accent  possible area";
       dl.text(p + Vec2(130, 174), legend, color, 11);
-      dl.text(p + Vec2(130, 193), "White  your chunk", theme::TEXT, 11);
+      dl.text(p + Vec2(130, 193), "White  your chunk", theme::text(), 11);
       dl.text(p + Vec2(130, 212), "Yellow  observe next", theme::YELLOW, 11);
-      dl.text(p + Vec2(12, 237), "Survey movement is manual", theme::TEXT_DIM, 10);
+      dl.text(p + Vec2(12, 237), "Survey movement is manual", theme::textDim(), 10);
     }
   }
 };

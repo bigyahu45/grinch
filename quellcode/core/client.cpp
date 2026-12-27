@@ -221,7 +221,7 @@ void Client::notify(const std::string& text, uint32_t color, float life) {
 
 // ---------------------------------------------------------------- frame pipeline
 void Client::applyThemeColor() {
-  if (Module* o = mm_.byId("options")) theme::setHue(o->fval("options-gui-hue"));
+  if (Module* o = mm_.byId("options")) { theme::setHue(o->fval("options-gui-hue")); theme::setTone(o->fval("options-gui-tone")); }
 }
 
 void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
@@ -334,7 +334,7 @@ void Client::scheduleSave() {
 void Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
-  j["ui"] = 3;
+  j["ui"] = 4;
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   nlohmann::json jm = nlohmann::json::object();
   for (auto& m : mm_.modules) {
@@ -404,6 +404,10 @@ bool Client::loadConfig(const std::string& name) {
     if (Setting* s = old("freelook", "freelook-key"); s && !s->key) s->key = 342; // left Alt
     if (Setting* s = old("teams", "teams-team-mode"); s && s->i == 0) s->i = 1; // Color
   }
+  // 0.21: the default color got paler; a color you picked stays
+  if (j.contains("ui") && j["ui"].is_number() && j["ui"].get<int>() < 4)
+    if (Module* o = mm_.byId("options"))
+      if (Setting* hue = o->find("options-gui-hue"); hue && hue->f == 87.f) hue->f = theme::kDefaultHue;
   // profiles from before the redesign: move untouched defaults to the new look
   if (!j.contains("ui"))
     if (Module* o = mm_.byId("options")) {

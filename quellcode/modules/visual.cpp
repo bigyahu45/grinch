@@ -128,7 +128,7 @@ struct HudB : Behavior {
     }
     if (showWm) {
       float wx = lineX(wmW);
-      if (bg) dl.rectFilled(Vec2(wx - 3.f, y - 3.f), Vec2(wx + wmW + 3.f, y + base * 0.8f + 3.f), 0xD0111111u, 6.f);
+      if (bg) dl.rectFilled(Vec2(wx - 3.f, y - 3.f), Vec2(wx + wmW + 3.f, y + base * 0.8f + 3.f), 0xD0111111u, 0.f);
       if (shadow) dl.text(Vec2(wx, y + 1.f), wm, 0x99000000u, base * 0.8f);
       dl.text(Vec2(wx, y), wm, theme::TEXT, base * 0.8f);
       y += base * 0.8f + 6.f;
@@ -136,7 +136,7 @@ struct HudB : Behavior {
     for (size_t i = 0; i < rows.size(); i++) {
       uint32_t col = theme::hueColor(hue, 1.f - 0.15f * (rows.size() > 1 ? (float)i / (float)(rows.size() - 1) : 0.f));
       float rx = lineX(rows[i].w);
-      if (bg) dl.rectFilled(Vec2(rx - 4.f, y - 2.f), Vec2(rx + rows[i].w + 4.f, y + size + 2.f), 0xD0111111u, 6.f);
+      if (bg) dl.rectFilled(Vec2(rx - 4.f, y - 2.f), Vec2(rx + rows[i].w + 4.f, y + size + 2.f), 0xD0111111u, 0.f);
       if (shadow) dl.text(Vec2(rx - 1.f, y + 1.f), rows[i].text, 0x99000000u, size);
       dl.text(Vec2(rx, y), rows[i].text, col, size);
       y += size + 4.f;
@@ -167,10 +167,10 @@ void drawNotifications(const GameSnapshot& snap, DrawList& dl, float scale) {
     Vec2 ts = dl.textSize(n.text, size);
     float w = ts.x + 38.f, h = ts.y + 16.f;
     Vec2 tl((float)snap.windowW - 12.f - w + slide, ny - h);
-    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(theme::tint(theme::INK), (uint32_t)(0xF2 * alpha * in)), 6.f);
-    dl.rectFilled(Vec2(tl.x + 11.f, tl.y + h * 0.5f - 3.f), Vec2(tl.x + 17.f, tl.y + h * 0.5f + 3.f),
-                  withAlpha(n.color, (uint32_t)(0xFF * alpha * in)), 1.5f);
-    dl.text(Vec2(tl.x + 25.f, tl.y + 8.f), n.text, withAlpha(theme::TEXT, (uint32_t)(0xFF * alpha * in)), size);
+    dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), withAlpha(theme::tint(theme::INK), (uint32_t)(0xF2 * alpha * in)), 0.f);
+    dl.rectFilled(tl, Vec2(tl.x + 10.f, tl.y + h),
+                  withAlpha(n.color, (uint32_t)(0xFF * alpha * in)), 0.f);
+    dl.text(Vec2(tl.x + 25.f, tl.y + 8.f), n.text, withAlpha(theme::text(), (uint32_t)(0xFF * alpha * in)), size);
     ny = tl.y - 6.f;
   }
 }
@@ -245,8 +245,8 @@ struct NameTagsB : Behavior {
         // black, dark blue, dark red and dark purple names need a light tag to be read at all
         float lum = 0.2126f * ((nameColor >> 16) & 0xFF) + 0.7152f * ((nameColor >> 8) & 0xFF) + 0.0722f * (nameColor & 0xFF);
         uint32_t back = teamColored && lum < 50.f ? 0xCCD8D8D8u : 0xAA111111u;
-        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x + ts.x + 5.f, tl.y + ts.y + 3.f), back, 5.f);
-        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x - 2.f, tl.y + ts.y + 3.f), teamColored ? nameColor : theme::accent(), 5.f);
+        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x + ts.x + 5.f, tl.y + ts.y + 3.f), back, 0.f);
+        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x - 2.f, tl.y + ts.y + 3.f), teamColored ? nameColor : theme::accent(), 0.f);
       }
       if (m.bval("name-tags-health")) { // heart glyph colored by health
         float hr = std::max(0.f, std::min(1.f, e.health / e.maxHealth));

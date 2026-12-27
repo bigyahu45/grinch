@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
     check(prime->hudW > 0 && prime->hudH > 0, "prime card reports drag bounds to the existing HUD editor");
     prime->find("prime-chunk-finder-theme")->b = false; prime->find("prime-chunk-finder-color")->color = 0xff123456;
     canvas = {}; dl = canvas.list(); prime->behavior->draw2D(*prime, snap, dl);
-    check(std::find(canvas.colors.begin(), canvas.colors.end(), 0xff123456u) != canvas.colors.end(), "custom color overrides theme color");
+    check(std::find(canvas.colors.begin(), canvas.colors.end(), theme::pastel(0xff123456u)) != canvas.colors.end(), "custom color overrides theme color");
     player->setEnabled(true); player->behavior->tick(*player, game, snap);
     canvas = {}; dl = canvas.list(); player->behavior->draw2D(*player, snap, dl);
     check(std::find(canvas.text.begin(), canvas.text.end(), "Player Bypass") != canvas.text.end(), "player status/refinement card is drawn");

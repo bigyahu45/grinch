@@ -46,37 +46,39 @@ bool acceptsInput() {
 
 // ---------------------------------------------------------------- draw list bridge
 // DrawList colors are 0xAARRGGBB; ImGui wants 0xAABBGGRR (theme::abgr converts).
+// Everything the modules draw goes through here, so this is where all of it becomes pastel.
+static ImU32 color(uint32_t c) { return theme::abgr(theme::pastel(c)); }
 static DrawList makeDrawList() {
   DrawList dl;
   ImDrawList* bg = ImGui::GetBackgroundDrawList();
-  dl.triangleFilled = [bg](Vec2 a, Vec2 b, Vec2 c, uint32_t color) {
-    bg->AddTriangleFilled({a.x, a.y}, {b.x, b.y}, {c.x, c.y}, theme::abgr(color));
+  dl.triangleFilled = [bg](Vec2 a, Vec2 b, Vec2 c, uint32_t col) {
+    bg->AddTriangleFilled({a.x, a.y}, {b.x, b.y}, {c.x, c.y}, color(col));
   };
   dl.line = [bg](Vec2 a, Vec2 b, uint32_t c, float th) {
-    bg->AddLine({ a.x, a.y }, { b.x, b.y }, theme::abgr(c), th);
+    bg->AddLine({ a.x, a.y }, { b.x, b.y }, color(c), th);
   };
   dl.rectFilled = [bg](Vec2 tl, Vec2 br, uint32_t c, float r) {
-    bg->AddRectFilled({ tl.x, tl.y }, { br.x, br.y }, theme::abgr(c), r);
+    bg->AddRectFilled({ tl.x, tl.y }, { br.x, br.y }, color(c), r);
   };
   dl.rectOutline = [bg](Vec2 tl, Vec2 br, uint32_t c, float th, float r) {
-    bg->AddRect({ tl.x, tl.y }, { br.x, br.y }, theme::abgr(c), r, 0, th);
+    bg->AddRect({ tl.x, tl.y }, { br.x, br.y }, color(c), r, 0, th);
   };
   dl.circle = [bg](Vec2 ct, float rad, uint32_t c, int seg, float th) {
-    bg->AddCircle({ ct.x, ct.y }, rad, theme::abgr(c), seg, th);
+    bg->AddCircle({ ct.x, ct.y }, rad, color(c), seg, th);
   };
   dl.circleFilled = [bg](Vec2 ct, float rad, uint32_t c, uint32_t lc, int seg) {
-    bg->AddCircleFilled({ ct.x, ct.y }, rad, theme::abgr(c), seg);
-    if (lc) bg->AddCircle({ ct.x, ct.y }, rad, theme::abgr(lc), seg, 1.f);
+    bg->AddCircleFilled({ ct.x, ct.y }, rad, color(c), seg);
+    if (lc) bg->AddCircle({ ct.x, ct.y }, rad, color(lc), seg, 1.f);
   };
   dl.text = [bg](Vec2 pos, const std::string& t, uint32_t c, float size) {
-    bg->AddText(ImGui::GetFont(), size, { pos.x, pos.y }, theme::abgr(c), t.c_str());
+    bg->AddText(ImGui::GetFont(), size, { pos.x, pos.y }, color(c), t.c_str());
   };
   dl.textSize = [](const std::string& t, float size) {
     ImVec2 s = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, -1.f, t.c_str());
     return Vec2(s.x, s.y);
   };
   dl.bezier = [bg](Vec2 a, Vec2 c, Vec2 b, uint32_t col, float th) {
-    bg->AddBezierCubic({ a.x, a.y }, { c.x, c.y }, { c.x, c.y }, { b.x, b.y }, theme::abgr(col), th);
+    bg->AddBezierCubic({ a.x, a.y }, { c.x, c.y }, { c.x, c.y }, { b.x, b.y }, color(col), th);
   };
   return dl;
 }

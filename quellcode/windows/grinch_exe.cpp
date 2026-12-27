@@ -1,11 +1,11 @@
 // Grinch.exe: the window. Pick a running Minecraft, load Grinch into it (inject.cpp).
-// A list box and a button of Windows, drawn in the colors of the menu, so keyboard and screen readers work.
+// A list box and a button of Windows, drawn in the colors picked in the menu, so keyboard and screen readers work.
 #include "inject.h"
 #include <windowsx.h>
-#include <objidl.h>
-#include <gdiplus.h>
 #include <dwmapi.h>
 #include <algorithm>
+#include <cstring>
+#include <cstdlib>
 #include <memory>
 #include <set>
 #include <thread>
@@ -17,8 +17,7 @@ namespace theme = grinch::theme;
 constexpr UINT WM_LOADED = WM_APP + 1; // lParam: Result*, owned by the receiver
 constexpr UINT WM_LOAD = WM_APP + 2;   // posted, so that the button is done with its click before it is disabled
 constexpr int kList = 101, kLoad = 102, // not 1 and 2: those are IDOK and IDCANCEL
-              kWidth = 440, kHeight = 400, kPad = 24, kRow = 56;
-constexpr uint32_t kError = 0xFFE0907F, kPressed = 0xFF87A862, kLit = 0xFFAFD085;
+              kWidth = 420, kHeight = 336, kPad = 20, kHead = 46, kRow = 48;
 
 struct Result { DWORD pid; bool ok; std::wstring text; };
 struct App {
@@ -39,20 +38,37 @@ std::wstring wide(const std::string& s) {
   return w;
 }
 void fill(HDC dc, const RECT& r, uint32_t c) { SetDCBrushColor(dc, rgb(c)); FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH)); }
-void rounded(HDC dc, const RECT& r, float radius, uint32_t c, uint32_t border = 0) {
-  Gdiplus::Graphics g(dc);
-  g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-  g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-  float d = radius * 2, x = r.left + .5f, y = r.top + .5f, w = r.right - r.left - 1.f, h = r.bottom - r.top - 1.f;
-  Gdiplus::GraphicsPath p;
-  p.AddArc(x, y, d, d, 180, 90);
-  p.AddArc(x + w - d, y, d, d, 270, 90);
-  p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-  p.AddArc(x, y + h - d, d, d, 90, 90);
-  p.CloseFigure();
-  Gdiplus::SolidBrush brush{ Gdiplus::Color(c) };
-  g.FillPath(&brush, &p);
-  if (border) { Gdiplus::Pen pen(Gdiplus::Color(border), (float)px(1)); g.DrawPath(&pen, &p); }
+void box(HDC dc, RECT r, uint32_t inside, uint32_t edge, int width = 1) {
+  fill(dc, r, edge);
+  InflateRect(&r, -px(width), -px(width));
+  fill(dc, r, inside);
+}
+uint32_t lineColor() { return theme::mix(theme::tint(theme::INK), theme::text(), 0.45f); }
+// The menu keeps its colors in menu.json. Without one: the defaults.
+bool readColors() {
+  float hue = theme::kDefaultHue, tone = theme::kDefaultTone;
+  wchar_t local[MAX_PATH] = {};
+  DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+  if (n && n < MAX_PATH) {
+    HANDLE f = CreateFileW((std::wstring(local) + L"\\Grinch\\menu.json").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    char data[1024] = {};
+    if (f != INVALID_HANDLE_VALUE) {
+      if (!ReadFile(f, data, sizeof data - 1, &n, nullptr)) data[0] = 0;
+      CloseHandle(f);
+    }
+    auto number = [&](const char* key, float& out, float high) {
+      const char* at = std::strstr(data, key);
+      if (!at) return;
+      const float v = std::strtof(at + std::strlen(key), nullptr);
+      if (v >= 0.f && v <= high) out = v;
+    };
+    number("\"hue\":", hue, 360.f);
+    number("\"tone\":", tone, 100.f);
+  }
+  const bool changed = hue != theme::liveHue || tone != theme::liveTone;
+  theme::setHue(hue);
+  theme::setTone(tone);
+  return changed;
 }
 void text(HDC dc, HFONT f, uint32_t c, RECT r, const std::wstring& s, UINT format) {
   SelectObject(dc, f);
@@ -62,9 +78,9 @@ void text(HDC dc, HFONT f, uint32_t c, RECT r, const std::wstring& s, UINT forma
 }
 
 RECT area(int left, int top, int right, int bottom) { return { px(left), px(top), px(right), px(bottom) }; }
-RECT listArea() { return area(kPad, 100, kWidth - kPad, 100 + 2 * kRow); }
-RECT buttonArea() { return area(kPad, 232, kWidth - kPad, 276); }
-RECT statusArea() { return area(kPad, 292, kWidth - kPad, kHeight - 16); }
+RECT listArea() { return area(kPad, 92, kWidth - kPad, 92 + 2 * kRow); }
+RECT buttonArea() { return area(kPad, 204, kWidth - kPad, 242); }
+RECT statusArea() { return area(kPad, 256, kWidth - kPad, kHeight - 8); }
 
 int selected() { int i = ListBox_GetCurSel(app.list); return i >= 0 && i < (int)app.games.size() ? i : -1; }
 void setStatus(const std::wstring& s, bool failed = false) {
@@ -93,7 +109,12 @@ void selectionChanged() {
   if (!app.busy) setStatus(i >= 0 && app.loaded.count(app.games[i].pid) ? L"Dr\x00FC" L"ck in einer Welt Rechte Shift, dann \x00F6" L"ffnet sich das Men\x00FC." : L"");
   updateButton();
 }
+void titleBar() {
+  BOOL dark = !theme::light();
+  DwmSetWindowAttribute(app.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+}
 void refresh() { // once a second; the list is only rebuilt when something changed
+  if (readColors()) { titleBar(); RedrawWindow(app.window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN); }
   if (app.busy) return;
   std::vector<Game> games = findGames();
   std::sort(games.begin(), games.end(), [](const Game& a, const Game& b) { return a.pid < b.pid; }); // windows come in z-order
@@ -139,18 +160,24 @@ void load() {
 void paint(HDC dc) {
   RECT all;
   GetClientRect(app.window, &all);
-  fill(dc, all, theme::INK);
+  fill(dc, all, theme::tint(theme::INK));
+  fill(dc, area(0, 0, kWidth, kHead), theme::tint(theme::RAIL));
+  fill(dc, area(0, kHead, kWidth, kHead + 1), theme::mix(theme::tint(theme::INK), theme::text(), 0.20f));
   const int right = kWidth - kPad;
-  text(dc, app.title, theme::TEXT, area(kPad, 20, right, 52), L"Grinch", DT_SINGLELINE | DT_VCENTER);
-  text(dc, app.small, theme::TEXT_FAINT, area(kPad, 20, right, 52), wide("Version " GRINCH_VERSION), DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-  text(dc, app.text, theme::TEXT_DIM, area(kPad, 68, right, 92), app.games.size() > 1 ? L"W\x00E4hle dein Minecraft" : L"Dein Minecraft", DT_SINGLELINE | DT_VCENTER);
+  text(dc, app.title, theme::text(), area(kPad, 0, right, kHead), L"Grinch", DT_SINGLELINE | DT_VCENTER);
+  text(dc, app.text, theme::textDim(), area(kPad, 1, right, kHead), wide(GRINCH_VERSION), DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+  text(dc, app.text, theme::textDim(), area(kPad, 60, right, 84), app.games.size() > 1 ? L"W\x00E4hle dein Minecraft" : L"Dein Minecraft", DT_SINGLELINE | DT_VCENTER);
   if (app.games.empty()) {
-    RECT r = listArea();
-    rounded(dc, r, (float)px(8), theme::RAIL);
-    text(dc, app.strong, theme::TEXT, area(kPad + 16, 120, right - 16, 144), L"Noch kein Minecraft offen", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    text(dc, app.text, theme::TEXT_DIM, area(kPad + 16, 148, right - 16, 196), L"Starte Minecraft 1.21.11 mit Fabric.\nEs erscheint dann hier von selbst.", DT_WORDBREAK | DT_CENTER);
+    box(dc, listArea(), theme::tint(theme::RAIL), lineColor());
+    text(dc, app.strong, theme::text(), area(kPad + 12, 102, right - 12, 124), L"Noch kein Minecraft offen", DT_SINGLELINE | DT_VCENTER);
+    text(dc, app.text, theme::textDim(), area(kPad + 12, 128, right - 12, 184), L"Starte Minecraft 1.21.11 mit Fabric.\nEs erscheint dann hier von selbst.", DT_WORDBREAK);
   }
-  text(dc, app.text, app.failed ? kError : theme::TEXT_DIM, statusArea(), app.status, DT_WORDBREAK);
+  RECT s = statusArea();
+  if (app.failed && !app.status.empty()) { // a pastel block marks an error, the text itself stays readable
+    fill(dc, { s.left, s.top + px(2), s.left + px(5), s.top + px(18) }, theme::RED);
+    s.left += px(14);
+  }
+  text(dc, app.text, theme::text(), s, app.status, DT_WORDBREAK);
 }
 void drawRow(const DRAWITEMSTRUCT& d) {
   if (d.itemID >= app.games.size()) return;
@@ -159,27 +186,31 @@ void drawRow(const DRAWITEMSTRUCT& d) {
   RECT r{ 0, 0, d.rcItem.right - d.rcItem.left, d.rcItem.bottom - d.rcItem.top };
   HBITMAP bmp = CreateCompatibleBitmap(d.hDC, r.right, r.bottom);
   HGDIOBJ oldBmp = SelectObject(dc, bmp), oldFont = GetCurrentObject(dc, OBJ_FONT);
-  fill(dc, r, theme::INK);
+  // the picked one is inverted, like in the menu
   bool on = d.itemState & ODS_SELECTED, focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
-  RECT card{ 0, 0, r.right, r.bottom - px(6) };
-  rounded(dc, card, (float)px(8), on ? theme::RAISED : theme::RAIL, focus ? theme::ACCENT : on ? 0xFF46534D : 0);
+  const uint32_t back = on ? theme::text() : theme::tint(theme::RAIL), front = on ? theme::tint(theme::INK) : theme::text();
+  if (focus) box(dc, r, back, theme::accent(), 3); else fill(dc, r, back);
   bool done = app.loaded.count(g.pid);
-  int side = done ? px(84) : px(16);
-  text(dc, app.strong, theme::TEXT, { px(16), px(7), r.right - side, px(27) }, g.title.empty() ? L"Minecraft" : g.title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-  text(dc, app.small, theme::TEXT_FAINT, { px(16), px(26), r.right - side, px(44) }, L"Prozess " + std::to_wstring(g.pid), DT_SINGLELINE | DT_VCENTER);
-  if (done) text(dc, app.small, theme::ACCENT, { r.right - side, 0, r.right - px(16), card.bottom }, L"Geladen", DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+  const int side = done ? px(84) : px(12);
+  text(dc, app.strong, front, { px(12), px(5), r.right - side, px(26) }, g.title.empty() ? L"Minecraft" : g.title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+  text(dc, app.small, on ? theme::mix(back, front, 0.75f) : theme::textDim(), { px(12), px(25), r.right - side, px(42) }, L"Prozess " + std::to_wstring(g.pid), DT_SINGLELINE | DT_VCENTER);
+  if (done) {
+    RECT tag{ r.right - px(74), px(13), r.right - px(12), px(35) };
+    fill(dc, tag, theme::accent());
+    text(dc, app.small, theme::ON_ACCENT, tag, L"Geladen", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+  }
   BitBlt(d.hDC, d.rcItem.left, d.rcItem.top, r.right, r.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, oldFont); SelectObject(dc, oldBmp);
   DeleteObject(bmp); DeleteDC(dc);
 }
 void drawButton(const DRAWITEMSTRUCT& d) {
   bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
-  fill(d.hDC, d.rcItem, theme::INK);
-  rounded(d.hDC, d.rcItem, (float)px(8), off ? theme::RAISED : down ? kPressed : app.hot ? kLit : theme::ACCENT, focus && !off ? theme::TEXT : 0);
+  const uint32_t back = off ? theme::tint(theme::RAIL) : down ? theme::mix(theme::accent(), 0xFF000000, 0.15f) : app.hot ? theme::mix(theme::accent(), 0xFFFFFFFF, 0.35f) : theme::accent();
+  box(d.hDC, d.rcItem, back, off || !focus ? lineColor() : theme::text(), focus && !off ? 2 : 1);
   wchar_t label[64];
   GetWindowTextW(d.hwndItem, label, 64);
   HGDIOBJ old = GetCurrentObject(d.hDC, OBJ_FONT);
-  text(d.hDC, app.strong, off ? theme::TEXT_FAINT : theme::RAIL, d.rcItem, label, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+  text(d.hDC, app.strong, off ? theme::textDim() : theme::ON_ACCENT, d.rcItem, label, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
   SelectObject(d.hDC, old);
 }
 
@@ -200,7 +231,7 @@ void layout() {
   auto font = [](int size, const wchar_t* face, int weight) {
     return CreateFontW(-px(size), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
   };
-  app.title = font(24, L"Schibsted Grotesk", FW_BOLD);
+  app.title = font(20, L"Schibsted Grotesk", FW_BOLD);
   app.strong = font(15, L"Schibsted Grotesk", FW_SEMIBOLD);
   app.text = font(14, L"Schibsted Grotesk", FW_NORMAL);
   app.small = font(12, L"Schibsted Grotesk", FW_NORMAL);
@@ -249,7 +280,7 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if (d.CtlID == kList) drawRow(d); else drawButton(d);
       return TRUE;
     }
-    case WM_CTLCOLORLISTBOX: SetDCBrushColor((HDC)wp, rgb(theme::INK)); return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+    case WM_CTLCOLORLISTBOX: SetDCBrushColor((HDC)wp, rgb(theme::tint(theme::INK))); return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
       PAINTSTRUCT ps;
@@ -284,9 +315,6 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  Gdiplus::GdiplusStartupInput input;
-  ULONG_PTR token;
-  Gdiplus::GdiplusStartup(&token, &input, nullptr);
   DWORD n;
   AddFontMemResourceEx((void*)kSchibstedRegular, kSchibstedRegularSize, nullptr, &n);
   AddFontMemResourceEx((void*)kSchibstedSemibold, kSchibstedSemiboldSize, nullptr, &n);
@@ -302,8 +330,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
   HWND w = CreateWindowExW(WS_EX_CONTROLPARENT, c.lpszClassName, L"Grinch", style, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, inst, nullptr);
   if (!w) return 1;
-  BOOL dark = TRUE;
-  DwmSetWindowAttribute(w, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+  readColors();
+  titleBar();
   app.dpi = GetDpiForWindow(w);
   RECT r{ 0, 0, px(kWidth), px(kHeight) };
   AdjustWindowRectExForDpi(&r, style, FALSE, WS_EX_CONTROLPARENT, app.dpi);
@@ -314,6 +342,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   SetFocus(app.games.empty() ? w : app.button);
   for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;)
     if (!IsDialogMessageW(w, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
-  Gdiplus::GdiplusShutdown(token);
   return 0;
 }

@@ -14,14 +14,12 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
-#include <map>
 #include <string>
 #include <vector>
 
 namespace grinch::internal::menu {
 
 static float g_anim = 0;                    // 0 = closed, 1 = open (eased)
-static std::map<std::string, float> g_knob; // switch animation per control id
 static std::string g_captureTarget;         // capture id currently listening for a key
 static uint64_t g_captureSeq = 0;
 static ImFont* g_fMain = nullptr;
@@ -33,25 +31,17 @@ static ImFont* g_fKey = nullptr;
 float backdropAlpha() { return g_anim; }
 
 // ---------------------------------------------------------------- palette (0xAARRGGBB)
-static uint32_t kInk, kRail, kRaised, kLine, kHover, kHot, kOff; // tinted with the accent, see applyColors()
-static constexpr uint32_t kText = theme::TEXT, kDim = theme::TEXT_DIM, kFaint = theme::TEXT_FAINT;
-static uint32_t kAccent;
+static uint32_t kInk, kRail, kRaised, kLine, kEdge, kHover, kHot, kText, kDim, kFaint, kAccent, kAccentText; // see applyColors()
+static constexpr uint32_t kOnAccent = theme::ON_ACCENT;
 
-static constexpr float kPad = 24.f, kRound = 6.f, kWinRound = 10.f, kSetRow = 36.f;
+static constexpr float kPad = 20.f, kSetRow = 34.f, kHead = 46.f, kTabs = 32.f;
 
 // ---------------------------------------------------------------- helpers
 static ImVec4 cv(uint32_t c) { return ImVec4(theme::r(c), theme::g(c), theme::b(c), theme::a(c)); }
 // through the style, so everything drawn by hand fades with the menu too
 static ImU32 imc(uint32_t c) { return ImGui::GetColorU32(cv(c)); }
 
-static uint32_t mix(uint32_t a, uint32_t b, float t) {
-  uint32_t out = 0;
-  for (int s = 0; s < 32; s += 8) {
-    float x = (float)((a >> s) & 0xFF), y = (float)((b >> s) & 0xFF);
-    out |= (uint32_t)(x + (y - x) * t) << s;
-  }
-  return out;
-}
+using theme::mix;
 
 static void text(ImDrawList* dl, ImFont* f, ImVec2 p, uint32_t col, const char* s) {
   dl->AddText(f, f->FontSize, { std::floor(p.x), std::floor(p.y) }, imc(col), s);
@@ -116,7 +106,7 @@ static bool crossButton(const char* id, ImVec2 p, float sz) {
   bool clicked = ImGui::InvisibleButton(id, { sz, sz });
   bool hov = ImGui::IsItemHovered();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (hov) dl->AddRectFilled(p, { p.x + sz, p.y + sz }, imc(kHot), 4.f);
+  if (hov) dl->AddRectFilled(p, { p.x + sz, p.y + sz }, imc(kHot));
   ImU32 c = imc(hov ? kText : kFaint);
   float m = sz * 0.5f, r = 3.5f;
   dl->AddLine({ p.x + m - r, p.y + m - r }, { p.x + m + r, p.y + m + r }, c, 1.5f);
@@ -129,9 +119,9 @@ static bool button(const char* label, ImVec2 p, float w, float h, bool primary =
   bool clicked = ImGui::InvisibleButton(label, { w, h });
   bool hov = ImGui::IsItemHovered();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  uint32_t bg = primary ? mix(kAccent, 0xFFFFFFFF, hov ? 0.14f : 0.f) : hov ? kHot : kRaised;
-  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(bg), kRound);
-  text(dl, g_fSmall, { p.x + (w - textW(g_fSmall, label)) * 0.5f, midY(g_fSmall, p.y, h) }, primary ? kRail : kText, label);
+  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(primary ? kAccent : hov ? kHot : kRaised));
+  dl->AddRect(p, { p.x + w, p.y + h }, imc(hov ? kText : kEdge));
+  text(dl, g_fSmall, { p.x + (w - textW(g_fSmall, label)) * 0.5f, midY(g_fSmall, p.y, h) }, primary ? kOnAccent : kText, label);
   return clicked;
 }
 static float buttonW(const char* label) { return textW(g_fSmall, label) + 28.f; }
@@ -140,7 +130,7 @@ static float buttonW(const char* label) { return textW(g_fSmall, label) + 28.f; 
 static int segments(const char* id, const std::vector<std::string>& labels, int current, ImVec2 p, float w, float h) {
   int clicked = -1;
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kRail), kRound);
+  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kRail));
   ImGui::PushID(id);
   const float sw = w / (float)labels.size();
   for (int i = 0; i < (int)labels.size(); i++) {
@@ -150,74 +140,78 @@ static int segments(const char* id, const std::vector<std::string>& labels, int 
     if (ImGui::InvisibleButton("##seg", { sw, h })) clicked = i;
     bool hov = ImGui::IsItemHovered();
     ImGui::PopID();
-    if (i == current) dl->AddRectFilled({ a.x + 2.f, a.y + 2.f }, { a.x + sw - 2.f, a.y + h - 2.f }, imc(kHot), 4.f);
+    if (i == current) dl->AddRectFilled(a, { a.x + sw, a.y + h }, imc(kAccent));
+    if (i) line(dl, a, { a.x, a.y + h });
     text(dl, g_fSmall, { a.x + (sw - textW(g_fSmall, labels[i].c_str())) * 0.5f, midY(g_fSmall, a.y, h) },
-         i == current || hov ? kText : kFaint, labels[i].c_str());
+         i == current ? kOnAccent : hov ? kText : kDim, labels[i].c_str());
   }
+  dl->AddRect(p, { p.x + w, p.y + h }, imc(kEdge));
   ImGui::PopID();
   return clicked;
 }
 
 // ---------------------------------------------------------------- theme
 static void applyColors() {
-  kAccent = theme::accent();
-  kInk = theme::tint(theme::INK); kRail = theme::tint(theme::RAIL); kRaised = theme::tint(theme::RAISED); kLine = theme::tint(theme::LINE);
-  kHover = theme::tint(0xFF212926); kHot = theme::tint(0xFF323D38); kOff = theme::tint(0xFF3A4540);
+  kAccent = theme::accent(); kAccentText = theme::accentText();
+  kText = theme::text(); kDim = theme::textDim(); kFaint = theme::textFaint();
+  kInk = theme::tint(theme::INK); kRail = theme::tint(theme::RAIL); kRaised = theme::tint(theme::RAISED);
+  kHover = theme::tint(0xFF282C2A); kHot = theme::tint(0xFF323D38);
+  kLine = mix(kInk, kText, 0.20f); kEdge = mix(kInk, kText, 0.45f);
   ImGuiStyle& st = ImGui::GetStyle();
   auto set = [&](ImGuiCol i, uint32_t c) { st.Colors[i] = cv(c); };
   set(ImGuiCol_Text, kText); set(ImGuiCol_TextDisabled, kFaint);
-  set(ImGuiCol_WindowBg, kInk); set(ImGuiCol_ChildBg, 0); set(ImGuiCol_PopupBg, kRail);
-  set(ImGuiCol_Border, kLine);
+  set(ImGuiCol_WindowBg, kInk); set(ImGuiCol_ChildBg, 0); set(ImGuiCol_PopupBg, kInk);
+  set(ImGuiCol_Border, kEdge);
   set(ImGuiCol_FrameBg, kRail); set(ImGuiCol_FrameBgHovered, kRail); set(ImGuiCol_FrameBgActive, kRail);
   set(ImGuiCol_Button, kRaised); set(ImGuiCol_ButtonHovered, kHot); set(ImGuiCol_ButtonActive, kHot);
-  set(ImGuiCol_Header, kRaised); set(ImGuiCol_HeaderHovered, kRaised); set(ImGuiCol_HeaderActive, kHot);
+  set(ImGuiCol_Header, kHot); set(ImGuiCol_HeaderHovered, kHover); set(ImGuiCol_HeaderActive, kHot);
   set(ImGuiCol_Separator, kLine);
-  set(ImGuiCol_ScrollbarBg, 0); set(ImGuiCol_ScrollbarGrab, kOff);
-  set(ImGuiCol_ScrollbarGrabHovered, kFaint); set(ImGuiCol_ScrollbarGrabActive, kFaint);
+  set(ImGuiCol_ScrollbarBg, 0); set(ImGuiCol_ScrollbarGrab, kEdge);
+  set(ImGuiCol_ScrollbarGrabHovered, kDim); set(ImGuiCol_ScrollbarGrabActive, kDim);
   set(ImGuiCol_NavHighlight, 0);
 }
 
 void applyTheme(float density) {
   using theme::FontWeight;
   g_fMain = theme::loadFont(FontWeight::Regular, 18.f, density); // the first font is the default: HUD text uses it
-  g_fStrong = theme::loadFont(FontWeight::Semibold, 18.f, density);
+  g_fStrong = theme::loadFont(FontWeight::Semibold, 17.f, density);
   g_fSmall = theme::loadFont(FontWeight::Regular, 16.f, density);
   g_fKey = theme::loadFont(FontWeight::Semibold, 14.f, density);
-  g_fTitle = theme::loadFont(FontWeight::Bold, 25.f, density);
+  g_fTitle = theme::loadFont(FontWeight::Bold, 21.f, density);
 
   ImGuiStyle& st = ImGui::GetStyle();
-  st.WindowRounding = kWinRound; st.ChildRounding = 0.f; st.FrameRounding = kRound;
-  st.PopupRounding = kRound; st.GrabRounding = 3.f; st.ScrollbarRounding = 3.f;
-  st.WindowBorderSize = 1.f; st.PopupBorderSize = 1.f; st.ChildBorderSize = 0.f; st.FrameBorderSize = 0.f;
+  st.WindowRounding = st.ChildRounding = st.FrameRounding = st.PopupRounding = st.GrabRounding = st.ScrollbarRounding = 0.f;
+  st.WindowBorderSize = 1.f; st.PopupBorderSize = 1.f; st.ChildBorderSize = 0.f; st.FrameBorderSize = 1.f;
   st.WindowPadding = { 8.f, 8.f }; st.FramePadding = { 10.f, 5.f };
   st.ItemSpacing = { 8.f, 4.f }; st.ItemInnerSpacing = { 6.f, 4.f };
-  st.ScrollbarSize = 7.f; st.GrabMinSize = 10.f;
+  st.ScrollbarSize = 8.f; st.GrabMinSize = 10.f;
   applyColors();
 }
 
-// ---------------------------------------------------------------- switch (draw only)
-static constexpr ImVec2 kSwitch(34.f, 18.f);
+// ---------------------------------------------------------------- checkbox (draw only)
+static constexpr float kBox = 16.f;
 
-static void drawSwitch(ImDrawList* dl, ImVec2 p, const std::string& id, bool on) {
-  auto [it, fresh] = g_knob.try_emplace(id, on ? 1.f : 0.f);
-  float& t = it->second;
-  t += ((on ? 1.f : 0.f) - t) * std::min(1.f, ImGui::GetIO().DeltaTime * 18.f);
-  dl->AddRectFilled(p, { p.x + kSwitch.x, p.y + kSwitch.y }, imc(mix(kOff, kAccent, t)), 5.f);
-  const float x = p.x + 3.f + t * (kSwitch.x - 20.f);
-  dl->AddRectFilled({ x, p.y + 3.f }, { x + 14.f, p.y + kSwitch.y - 3.f }, imc(mix(kDim, kRail, t)), 3.f);
+static void drawBox(ImDrawList* dl, ImVec2 p, bool on, uint32_t edge) {
+  p = { std::floor(p.x), std::floor(p.y) };
+  const ImVec2 e{ p.x + kBox, p.y + kBox };
+  if (on) dl->AddRectFilled(p, e, imc(kAccent));
+  dl->AddRect(p, e, imc(edge));
+  if (!on) return;
+  const ImVec2 tick[3] = { { p.x + 3.5f, p.y + 8.f }, { p.x + 6.8f, p.y + 11.3f }, { p.x + 12.5f, p.y + 4.8f } };
+  dl->AddPolyline(tick, 3, imc(kOnAccent), 0, 2.f);
 }
 
-// ---------------------------------------------------------------- keycaps
+// ---------------------------------------------------------------- keys
 static std::string keyLabel(const std::string& id, int key, const char* unset) {
   return g_captureTarget == id ? "Press a key" : key ? keys::name(key) : unset;
 }
-static float keyW(const std::string& label) { return std::max(26.f, textW(g_fKey, label.c_str()) + 16.f); }
+static float keyW(const std::string& label) { return std::max(24.f, textW(g_fKey, label.c_str()) + 14.f); }
 
-static void drawKeycap(ImDrawList* dl, ImVec2 p, float w, const std::string& label, bool hot, bool lit) {
-  const float h = 24.f, lift = 3.f;
-  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(lit ? mix(kAccent, kRail, 0.45f) : theme::tint(0xFF0E1210)), 5.f);
-  dl->AddRectFilled(p, { p.x + w, p.y + h - lift }, imc(lit ? kAccent : theme::tint(hot ? 0xFF46534D : 0xFF37433D)), 5.f);
-  text(dl, g_fKey, { p.x + (w - textW(g_fKey, label.c_str())) * 0.5f, midY(g_fKey, p.y, h - lift) }, lit ? kRail : kText, label.c_str());
+static void drawKey(ImDrawList* dl, ImVec2 p, float w, const std::string& label, uint32_t col, uint32_t edge, bool lit = false) {
+  const float h = 22.f;
+  if (lit) dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kAccent));
+  dl->AddRect(p, { p.x + w, p.y + h }, imc(edge));
+  text(dl, g_fKey, { p.x + (w - textW(g_fKey, label.c_str())) * 0.5f, midY(g_fKey, p.y, h) }, lit ? kOnAccent : col, label.c_str());
 }
 
 // Click, then press any key (Esc clears, a click elsewhere or the menu key cancels).
@@ -225,21 +219,16 @@ static void keyControl(const std::string& id, int* key, float right, float y, fl
   const bool capturing = g_captureTarget == id;
   const std::string label = keyLabel(id, *key, "Not set");
   const float w = keyW(label);
-  ImVec2 p{ right - w, y + (rowH - 24.f) * 0.5f };
+  ImVec2 p{ right - w, y + (rowH - 22.f) * 0.5f };
   ImGui::PushID(id.c_str());
   ImGui::SetCursorScreenPos(p);
-  if (ImGui::InvisibleButton("##key", { w, 24.f })) {
+  if (ImGui::InvisibleButton("##key", { w, 22.f })) {
     g_captureTarget = id;
     g_captureSeq = client().keySeq.load();
   }
   ImGui::PopID();
   const bool hov = ImGui::IsItemHovered();
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (*key || capturing) drawKeycap(dl, p, w, label, hov, capturing);
-  else {
-    dl->AddRect(p, { p.x + w, p.y + 23.f }, imc(hov ? kFaint : kOff), 5.f);
-    text(dl, g_fKey, { p.x + (w - textW(g_fKey, label.c_str())) * 0.5f, midY(g_fKey, p.y, 23.f) }, hov ? kText : kFaint, label.c_str());
-  }
+  drawKey(ImGui::GetWindowDrawList(), p, w, label, *key || hov ? kText : kFaint, hov ? kText : kEdge, capturing);
   if (hov && !capturing && hoverDelay()) tooltip("Click, then press a key. Esc clears it.");
   if (!capturing) return;
   if (client().keySeq.load() != g_captureSeq) {
@@ -252,6 +241,59 @@ static void keyControl(const std::string& id, int* key, float right, float y, fl
   } else if (!hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     g_captureTarget.clear();
   }
+}
+
+// ---------------------------------------------------------------- color bars
+// A strip of every value there is, with the current one marked. t: 0..1.
+template <class ColorAt> static bool colorBar(const char* id, const char* label, float& t, float w, ColorAt at) {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 p = ImGui::GetCursorScreenPos(), a{ p.x, p.y + 24.f }, b{ p.x + w, p.y + 46.f };
+  text(dl, g_fSmall, { p.x, midY(g_fSmall, p.y, 22.f) }, kDim, label);
+  ImGui::SetCursorScreenPos(a);
+  ImGui::InvisibleButton(id, { w, b.y - a.y });
+  const bool active = ImGui::IsItemActive(), hot = active || ImGui::IsItemHovered();
+  bool changed = false;
+  if (active) {
+    const float n = std::clamp((ImGui::GetIO().MousePos.x - a.x - 3.f) / (w - 6.f), 0.f, 1.f);
+    changed = n != t;
+    t = n;
+  }
+  constexpr int kSteps = 24;
+  for (int i = 0; i < kSteps; i++) {
+    const float u = (float)i / kSteps, v = (float)(i + 1) / kSteps;
+    const ImU32 l = imc(at(u)), r = imc(at(v));
+    dl->AddRectFilledMultiColor({ a.x + u * w, a.y }, { a.x + v * w, b.y }, l, r, r, l);
+  }
+  dl->AddRect(a, b, imc(hot ? kText : kEdge));
+  const float x = std::floor(a.x + 3.f + t * (w - 6.f));
+  dl->AddRectFilled({ x - 3.f, a.y - 3.f }, { x + 4.f, b.y + 3.f }, imc(0xFF000000));
+  dl->AddRectFilled({ x - 1.f, a.y - 1.f }, { x + 2.f, b.y + 1.f }, imc(0xFFFFFFFF));
+  rowEnd(p, w, 56.f);
+  return changed;
+}
+
+// One color as two bars: the hue of a pastel, and black over that pastel to white.
+static uint32_t shade(float hue, float t) {
+  const uint32_t c = theme::hueColor(hue * 360.f);
+  return t < 0.5f ? mix(0xFF000000, c, t * 2.f) : mix(c, 0xFFFFFFFF, t * 2.f - 1.f);
+}
+static void colorPicker(Setting& s) {
+  static float hue = 0.f, tone = 0.5f, alpha = 1.f;
+  if (ImGui::IsWindowAppearing()) {
+    const uint32_t c = theme::pastel(s.color);
+    float sat, val;
+    ImGui::ColorConvertRGBtoHSV(theme::r(c), theme::g(c), theme::b(c), hue, sat, val);
+    // less brightness is towards black, less color towards white
+    tone = sat < 0.02f ? (val > 0.5f ? 0.5f + val * 0.5f : val * 0.5f)
+         : sat < theme::kSoft - 0.02f && val > theme::kBright ? 1.f - 0.5f * sat / theme::kSoft : 0.5f * std::min(1.f, val / theme::kBright);
+    alpha = theme::a(c);
+  }
+  bool changed = colorBar("##hue", "Color", hue, 230.f, [](float t) { return theme::hueColor(t * 360.f); });
+  changed |= colorBar("##tone", "Black to white", tone, 230.f, [](float t) { return shade(hue, t); });
+  changed |= colorBar("##alpha", "Opacity", alpha, 230.f, [](float t) { return mix(kInk, shade(hue, tone), t); });
+  if (!changed) return;
+  s.color = (shade(hue, tone) & 0x00FFFFFFu) | (uint32_t)(alpha * 255.f + 0.5f) << 24;
+  client().scheduleSave();
 }
 
 // ---------------------------------------------------------------- setting controls
@@ -272,41 +314,51 @@ static void settingControl(const std::string& owner, Setting& s, float w) {
   float rowH = kSetRow;
   switch (s.type) {
     case SettingType::Bool: {
+      rowH = 30.f;
       if (ImGui::InvisibleButton("sw", { w, rowH })) { s.b = !s.b; client().scheduleSave(); }
-      settingLabel(p, w - kSwitch.x - 12.f, rowH, s.label, s.tooltip);
-      drawSwitch(dl, { p.x + w - kSwitch.x, p.y + (rowH - kSwitch.y) * 0.5f }, owner + "/" + s.id, s.b);
+      const bool hov = ImGui::IsItemHovered();
+      settingLabel({ p.x + kBox + 10.f, p.y }, w - kBox - 10.f, rowH, s.label, s.tooltip);
+      drawBox(dl, { p.x, p.y + (rowH - kBox) * 0.5f }, s.b, hov ? kText : kEdge);
       break;
     }
     case SettingType::Float: {
-      rowH = 52.f;
+      rowH = 36.f;
+      const float h = 28.f;
       char fmt[16], val[32];
       snprintf(fmt, sizeof(fmt), "%%.%df", s.decimals);
       snprintf(val, sizeof(val), fmt, s.f);
-      float vw = textW(g_fSmall, val);
-      settingLabel({ p.x, p.y + 4.f }, w - vw - 12.f, 22.f, s.label, s.tooltip);
       // ImGui's own slider underneath (dragging, Ctrl+click to type a value), drawn over by hand
-      ImGui::SetCursorScreenPos({ p.x, p.y + 27.f });
+      ImGui::SetCursorScreenPos({ p.x, p.y + 4.f });
       ImGui::SetNextItemWidth(w);
       bool typing = ImGui::TempInputIsActive(ImGui::GetID("##f"));
       if (!typing)
         for (ImGuiCol c : { ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive,
-                            ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text })
+                            ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text, ImGuiCol_Border })
           ImGui::PushStyleColor(c, 0u);
-      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 4.f, 1.f });
+      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 8.f, (h - g_fSmall->FontSize) * 0.5f });
       float v = s.f;
       if (ImGui::SliderFloat("##f", &v, s.min, s.max, fmt)) { s.f = v; client().scheduleSave(); }
-      bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
-      ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+      const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+      const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
       ImGui::PopStyleVar();
       if (!typing) {
-        ImGui::PopStyleColor(6);
-        text(dl, g_fSmall, { p.x + w - vw, midY(g_fSmall, p.y + 4.f, 22.f) }, kText, val);
-        float t = s.max > s.min ? std::clamp((s.f - s.min) / (s.max - s.min), 0.f, 1.f) : 0.f;
-        float y = std::floor((a.y + b.y) * 0.5f), x = a.x + 7.f + t * (b.x - a.x - 14.f);
-        dl->AddRectFilled({ a.x, y - 2.f }, { b.x, y + 2.f }, imc(kOff), 2.f);
-        dl->AddRectFilled({ a.x, y - 2.f }, { x, y + 2.f }, imc(kAccent), 2.f);
-        dl->AddRectFilled({ x - 6.f, y - 9.f }, { x + 6.f, y + 9.f }, imc(kInk), 4.f);
-        dl->AddRectFilled({ x - 4.f, y - 7.f }, { x + 4.f, y + 7.f }, imc(hot ? 0xFFFFFFFF : kText), 3.f);
+        ImGui::PopStyleColor(7);
+        const float t = s.max > s.min ? std::clamp((s.f - s.min) / (s.max - s.min), 0.f, 1.f) : 0.f;
+        const float x = t <= 0.f ? a.x : t >= 1.f ? b.x : std::floor(a.x + 7.f + t * (b.x - a.x - 14.f));
+        const float vw = textW(g_fSmall, val), ty = midY(g_fSmall, a.y, h);
+        bool cut = false;
+        const std::string label = fit(g_fSmall, s.label, w - vw - 26.f, &cut);
+        dl->AddRectFilled(a, b, imc(kRail));
+        dl->AddRectFilled(a, { x, b.y }, imc(kAccent));
+        // the text changes its color where the bar ends
+        for (int side = 0; side < 2; side++) {
+          dl->PushClipRect(side ? ImVec2(x, a.y) : a, side ? b : ImVec2(x, b.y), true);
+          text(dl, g_fSmall, { a.x + 8.f, ty }, side ? kText : kOnAccent, label.c_str());
+          text(dl, g_fSmall, { b.x - 8.f - vw, ty }, side ? kText : kOnAccent, val);
+          dl->PopClipRect();
+        }
+        dl->AddRect(a, b, imc(hot ? kText : kEdge));
+        if ((cut || !s.tooltip.empty()) && !ImGui::IsItemActive() && hoverDelay()) tooltip((cut && !s.tooltip.empty() ? s.label + "\n" + s.tooltip : cut ? s.label : s.tooltip).c_str());
       }
       break;
     }
@@ -344,23 +396,16 @@ static void settingControl(const std::string& owner, Setting& s, float w) {
       keyControl("key:" + owner + "/" + s.id, &s.key, p.x + w, p.y, rowH);
       break;
     case SettingType::Color: {
-      settingLabel(p, w - 46.f, rowH, s.label, s.tooltip);
-      ImGui::SetCursorScreenPos({ p.x + w - kSwitch.x, p.y + 9.f });
-      float col[4] = { theme::r(s.color), theme::g(s.color), theme::b(s.color), theme::a(s.color) };
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 12.f, 12.f });
-      ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 8.f, 8.f });
-      if (ImGui::ColorButton("##swatch", { col[0], col[1], col[2], col[3] }, ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoBorder, kSwitch))
-        ImGui::OpenPopup("##pick");
-      if (ImGui::BeginPopup("##pick")) {
-        ImGui::SetNextItemWidth(210.f);
-        if (ImGui::ColorPicker4("##c", col, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_NoSmallPreview)) {
-          auto byte = [](float x) { return (uint32_t)(std::clamp(x, 0.f, 1.f) * 255.f + 0.5f); };
-          s.color = (byte(col[3]) << 24) | (byte(col[0]) << 16) | (byte(col[1]) << 8) | byte(col[2]);
-          client().scheduleSave();
-        }
-        ImGui::EndPopup();
-      }
-      ImGui::PopStyleVar(2);
+      settingLabel(p, w - 56.f, rowH, s.label, s.tooltip);
+      const ImVec2 a{ p.x + w - 44.f, p.y + 7.f }, b{ p.x + w, p.y + 27.f };
+      ImGui::SetCursorScreenPos(a);
+      if (ImGui::InvisibleButton("##swatch", { b.x - a.x, b.y - a.y })) ImGui::OpenPopup("##pick");
+      const uint32_t c = theme::pastel(s.color);
+      dl->AddRectFilled(a, b, imc(mix(kInk, c | 0xFF000000u, theme::a(c))));
+      dl->AddRect(a, b, imc(ImGui::IsItemHovered() ? kText : kEdge));
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 14.f, 10.f });
+      if (ImGui::BeginPopup("##pick")) { colorPicker(s); ImGui::EndPopup(); }
+      ImGui::PopStyleVar();
       break;
     }
     case SettingType::Str:
@@ -391,7 +436,7 @@ static bool starButton(Module& m, ImVec2 p, float sz) {
   ImGui::SetCursorScreenPos(p);
   bool clicked = ImGui::InvisibleButton("##star", { sz, sz });
   bool hov = ImGui::IsItemHovered();
-  starShape(ImGui::GetWindowDrawList(), { p.x + sz * 0.5f, p.y + sz * 0.5f }, 8.f, m.favorite ? kAccent : hov ? kText : kFaint, m.favorite);
+  starShape(ImGui::GetWindowDrawList(), { p.x + sz * 0.5f, p.y + sz * 0.5f }, 8.f, m.favorite ? kAccentText : hov ? kText : kFaint, m.favorite);
   if (hov) tooltip(m.favorite ? "Remove from favorites" : "Add to favorites");
   if (clicked) { m.favorite = !m.favorite; client().scheduleSave(); }
   return clicked;
@@ -458,26 +503,23 @@ static void selectProfile(const std::string& name) {
 }
 
 // ---------------------------------------------------------------- module list
-static constexpr float kRowH = 54.f;
+static constexpr float kRowH = 32.f;
 
-static bool listRow(const char* id, const std::string& name, const std::string& desc, bool selected, bool bright, float w, float reserve) {
+// name on the left, checkbox included when `on` is given; the picked row is inverted
+static bool listRow(const char* id, const std::string& name, const std::string& desc, bool selected, const bool* on, float w, float reserve) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   ImVec2 p = ImGui::GetCursorScreenPos();
+  const float left = on ? kBox + 20.f : 10.f;
   ImGui::PushID(id);
-  bool clicked = ImGui::InvisibleButton("##row", { w - reserve, kRowH - 2.f });
-  bool hov = ImGui::IsItemHovered();
+  if (on) ImGui::SetCursorScreenPos({ p.x + left, p.y });
+  bool clicked = ImGui::InvisibleButton("##row", { w - left, kRowH - 2.f });
   ImGui::PopID();
-  if (selected || hov) dl->AddRectFilled(p, { p.x + w, p.y + kRowH - 2.f }, imc(selected ? kRaised : kHover), kRound);
-  const float tw = w - reserve - 16.f;
-  if (desc.empty()) {
-    text(dl, g_fStrong, { p.x + 12.f, midY(g_fStrong, p.y, kRowH - 2.f) }, bright || selected ? kText : kDim, fit(g_fStrong, name, tw).c_str());
-  } else {
-    text(dl, g_fStrong, { p.x + 12.f, p.y + 8.f }, bright || selected ? kText : kDim, fit(g_fStrong, name, tw).c_str());
-    bool cut = false;
-    std::string shown = fit(g_fSmall, desc, tw, &cut);
-    text(dl, g_fSmall, { p.x + 12.f, p.y + 28.f }, kFaint, shown.c_str());
-    if (cut && hoverDelay()) tooltip(desc.c_str());
-  }
+  bool hov = ImGui::IsItemHovered();
+  if (selected || hov) dl->AddRectFilled(p, { p.x + w, p.y + kRowH - 2.f }, imc(selected ? kText : kHover));
+  bool cut = false;
+  std::string shown = fit(g_fStrong, name, w - left - reserve - 8.f, &cut);
+  text(dl, g_fStrong, { p.x + left, midY(g_fStrong, p.y, kRowH - 2.f) }, selected ? kInk : !on || *on || hov ? kText : kDim, shown.c_str());
+  if ((cut || !desc.empty()) && hoverDelay()) tooltip((cut && !desc.empty() ? name + "\n" + desc : cut ? name : desc).c_str());
   return clicked;
 }
 
@@ -487,19 +529,22 @@ static void moduleRow(Module& m, float w, bool showCategory) {
   bool on = m.enabled.load();
   const std::string key = m.bindKey ? keys::name(m.bindKey) : "";
   const std::string cat = showCategory ? (m.category == Category::Options ? "Settings" : categoryName(m.category)) : "";
-  const float swW = kSwitch.x + 24.f, kw = key.empty() ? 0.f : keyW(key) + 8.f, cw = cat.empty() ? 0.f : textW(g_fSmall, cat.c_str()) + 12.f;
+  const float kw = key.empty() ? 0.f : keyW(key) + 8.f, cw = cat.empty() ? 0.f : textW(g_fSmall, cat.c_str()) + 12.f;
   const HudElement* he = g_page == PHud && !showCategory ? hudElement(m.id) : nullptr;
-  if (listRow(m.id.c_str(), he ? he->label : m.name, m.desc, g_sel[g_page] == m.id, on, w, swW + kw + cw)) {
+  const bool sel = g_sel[g_page] == m.id;
+  if (listRow(m.id.c_str(), he ? he->label : m.name, m.desc, sel, &on, w, kw + cw)) {
     g_sel[g_page] = m.id;
     g_detail = true;
   }
-  if (!cat.empty()) text(dl, g_fSmall, { p.x + w - swW - kw - cw + 6.f, midY(g_fSmall, p.y, kRowH - 2.f) }, kFaint, cat.c_str());
-  if (!key.empty()) drawKeycap(dl, { p.x + w - swW - kw + 6.f, p.y + (kRowH - 26.f) * 0.5f }, kw - 8.f, key, false, false);
+  const uint32_t side = sel ? kInk : kDim;
+  if (!cat.empty()) text(dl, g_fSmall, { p.x + w - kw - cw + 4.f, midY(g_fSmall, p.y, kRowH - 2.f) }, side, cat.c_str());
+  if (!key.empty()) drawKey(dl, { p.x + w - kw, p.y + 4.f }, kw - 8.f, key, side, side);
   ImGui::PushID(m.id.c_str());
-  ImGui::SetCursorScreenPos({ p.x + w - swW, p.y });
-  if (ImGui::InvisibleButton("##sw", { swW, kRowH - 2.f })) { client().setModuleEnabled(&m, !on); on = m.enabled.load(); }
+  ImGui::SetCursorScreenPos(p);
+  if (ImGui::InvisibleButton("##sw", { kBox + 20.f, kRowH - 2.f })) { client().setModuleEnabled(&m, !on); on = m.enabled.load(); }
+  const bool hov = ImGui::IsItemHovered();
   ImGui::PopID();
-  drawSwitch(dl, { p.x + w - kSwitch.x - 12.f, p.y + (kRowH - 2.f - kSwitch.y) * 0.5f }, "m:" + m.id, on);
+  drawBox(dl, { p.x + 10.f, p.y + (kRowH - 2.f - kBox) * 0.5f }, on, sel ? kInk : hov ? kText : kEdge);
   rowEnd(p, w, kRowH);
 }
 
@@ -546,7 +591,7 @@ static void friendsList(float w) {
     bool on = isOn(n);
     text(dl, g_fStrong, { p.x + 12.f, midY(g_fStrong, p.y, h) }, on ? kText : kDim, fit(g_fStrong, n, w - 130.f).c_str());
     const char* state = on ? "Online" : "Offline";
-    text(dl, g_fSmall, { p.x + w - 44.f - textW(g_fSmall, state), midY(g_fSmall, p.y, h) }, on ? kAccent : kFaint, state);
+    text(dl, g_fSmall, { p.x + w - 44.f - textW(g_fSmall, state), midY(g_fSmall, p.y, h) }, on ? kAccentText : kFaint, state);
     if (crossButton("##rm", { p.x + w - 34.f, p.y + 9.f }, 24.f)) { friends.remove(n); friends.save(); }
     if (ImGui::IsItemHovered()) tooltip("Remove friend");
     line(dl, { p.x + 12.f, p.y + h }, { p.x + w, p.y + h });
@@ -575,10 +620,10 @@ static void profilesList(float w) {
     ImGui::SetCursorScreenPos({ p.x + w - 40.f, p.y });
     if (ImGui::InvisibleButton("##more", { 40.f, h - 2.f })) ImGui::OpenPopup("##profilemenu");
     bool more = ImGui::IsItemHovered();
-    if (active || hov || more) dl->AddRectFilled(p, { p.x + w, p.y + h - 2.f }, imc(active ? kRaised : kHover), kRound);
+    if (active || hov || more) dl->AddRectFilled(p, { p.x + w, p.y + h - 2.f }, imc(active ? kRaised : kHover));
     const char* state = active ? "Loaded" : hov ? "Load" : "";
     text(dl, g_fStrong, { p.x + 12.f, midY(g_fStrong, p.y, h - 2.f) }, active || hov ? kText : kDim, fit(g_fStrong, cn, w - 130.f).c_str());
-    text(dl, g_fSmall, { p.x + w - 48.f - textW(g_fSmall, state), midY(g_fSmall, p.y, h - 2.f) }, active ? kAccent : kDim, state);
+    text(dl, g_fSmall, { p.x + w - 48.f - textW(g_fSmall, state), midY(g_fSmall, p.y, h - 2.f) }, active ? kAccentText : kDim, state);
     dots(dl, { p.x + w - 21.f, p.y + (h - 2.f) * 0.5f }, more ? kText : kFaint);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 12.f, 10.f });
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 8.f, 8.f });
@@ -600,28 +645,16 @@ static void profilesList(float w) {
 static void appearanceRows(float w) {
   Module* o = client().mm().byId("options");
   Setting* hue = o ? o->find("options-gui-hue") : nullptr;
+  Setting* tone = o ? o->find("options-gui-tone") : nullptr;
   Setting* bg = o ? o->find("options-menu-background") : nullptr;
   Setting* blur = o ? o->find("options-menu-blur") : nullptr;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (hue) {
+  if (hue && tone) {
+    float h = hue->f / 360.f, t = tone->f / 100.f;
+    if (colorBar("##hue", "Color", h, w, [](float x) { return theme::hueColor(x * 360.f); })) { hue->f = std::round(h * 360.f); client().scheduleSave(); }
+    if (colorBar("##tone", "Black to white", t, w, [](float x) { return theme::grey(x * 255.f); })) { tone->f = std::round(t * 100.f); client().scheduleSave(); }
     ImVec2 p = ImGui::GetCursorScreenPos();
-    text(dl, g_fSmall, { p.x, midY(g_fSmall, p.y, 30.f) }, kDim, "Accent color");
-    static const float kHues[] = { 87.f, 150.f, 190.f, 222.f, 275.f, 330.f, 8.f, 38.f };
-    const int n = IM_ARRAYSIZE(kHues);
-    const float gap = 6.f, sw = (w - gap * (n - 1)) / n;
-    for (int i = 0; i < n; i++) {
-      ImVec2 a{ p.x + i * (sw + gap), p.y + 32.f }, b{ a.x + sw, a.y + 26.f };
-      ImGui::PushID(i);
-      ImGui::SetCursorScreenPos(a);
-      if (ImGui::InvisibleButton("##hue", { sw, 26.f })) { hue->f = kHues[i]; client().scheduleSave(); }
-      bool hov = ImGui::IsItemHovered();
-      ImGui::PopID();
-      dl->AddRectFilled(a, b, imc(theme::hueColor(kHues[i])), 4.f);
-      if (std::fabs(hue->f - kHues[i]) < 0.5f) { dl->AddRect(a, b, imc(kText), 4.f, 0, 2.f); dl->AddRect({ a.x + 2.f, a.y + 2.f }, { b.x - 2.f, b.y - 2.f }, imc(kInk), 3.f, 0, 2.f); }
-      else if (hov) dl->AddRect(a, b, imc(kText), 4.f, 0, 1.f);
-    }
-    rowEnd(p, w, 68.f);
-    settingControl("menu", *hue, w);
+    if (button("Reset colors", { p.x, p.y + 2.f }, buttonW("Reset colors"), 28.f)) { hue->f = theme::kDefaultHue; tone->f = theme::kDefaultTone; client().scheduleSave(); }
+    rowEnd(p, w, 40.f);
   }
   if (bg && client().menuBackdropControl.load()) {
     settingControl("menu", *bg, w);
@@ -641,7 +674,7 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   const bool appearance = id == kAppearance;
   if (!m && !appearance) return;
   const float x = p.x + kPad, cw = w - kPad * 2.f;
-  float y = p.y + 20.f + (34.f - g_fTitle->FontSize) * 0.5f;
+  float y = p.y + 14.f;
   if (back) {
     ImGui::SetCursorScreenPos({ x - 8.f, y });
     const char* from = g_search[0] ? "Search results" : kPageNames[g_page];
@@ -657,15 +690,15 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   text(dl, g_fTitle, { x, y }, kText, fit(g_fTitle, title, cw - (m && !own ? 34.f : 0.f)).c_str());
   ImGui::PushID(id.c_str());
   if (m && !own) starButton(*m, { x + cw - 26.f, y }, 28.f);
-  y += 34.f;
+  y += 30.f;
   if (m && !m->desc.empty()) y += paragraph(dl, g_fSmall, { x, y }, cw, kDim, m->desc) + 6.f;
   y += 6.f;
   if (m) {
     ImGui::SetCursorScreenPos({ x, y });
     bool on = m->enabled.load();
     if (ImGui::InvisibleButton("##on", { cw, kSetRow })) { client().setModuleEnabled(m, !on); on = m->enabled.load(); }
-    text(dl, g_fSmall, { x, midY(g_fSmall, y, kSetRow) }, kText, on ? "On" : "Off");
-    drawSwitch(dl, { x + cw - kSwitch.x, y + (kSetRow - kSwitch.y) * 0.5f }, "i:" + m->id, on);
+    text(dl, g_fStrong, { x + kBox + 10.f, midY(g_fStrong, y, kSetRow) }, kText, on ? "On" : "Off");
+    drawBox(dl, { x, y + (kSetRow - kBox) * 0.5f }, on, kEdge);
     y += kSetRow;
     text(dl, g_fSmall, { x, midY(g_fSmall, y, kSetRow) }, kText, "Toggle key");
     keyControl("bind:" + m->id, &m->bindKey, x + cw, y, kSetRow);
@@ -679,7 +712,7 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   else {
     bool any = false;
     for (auto& s : m->settings) {
-      if (s.id == "options-gui-hue" || s.id == "options-menu-background" || s.id == "options-menu-blur") continue; // on the Appearance page
+      if (s.id == "options-gui-hue" || s.id == "options-gui-tone" || s.id == "options-menu-background" || s.id == "options-menu-blur") continue; // on the Appearance page
       settingControl(m->id, s, cw);
       any = true;
     }
@@ -703,36 +736,39 @@ static void dragWindow(const char* id, ImVec2 p, ImVec2 size) {
   }
 }
 
-static void drawRail(ImVec2 p, float w, float h) {
+static void searchBox(ImVec2 p, float w, float h);
+// Name, profile and search; below them the pages side by side.
+static void drawTop(ImVec2 p, float w) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kRail), kWinRound, ImDrawFlags_RoundCornersLeft);
-  dragWindow("##drag", p, { w, 66.f });
-  text(dl, g_fTitle, { p.x + 20.f, midY(g_fTitle, p.y + 20.f, 34.f) }, kText, branding::name);
-
-  int on[4] = {};
-  for (auto& m : client().mm().modules)
-    if (m->enabled.load() && (int)m->category < 4 && m->id != "macros") on[(int)m->category]++;
-  const float rowH = std::min(34.f, (h - 66.f - 24.f - 44.f) / PCount);
-  float y = p.y + 66.f;
-  for (int i = 0; i < PCount; i++) {
-    if (i == PFavorites || i == PFriends) y += 12.f;
-    ImVec2 a{ p.x + 10.f, y }, b{ p.x + w - 10.f, y + rowH - 2.f };
-    ImGui::SetCursorScreenPos(a);
-    if (ImGui::InvisibleButton(kPageNames[i], { b.x - a.x, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); }
-    bool hov = ImGui::IsItemHovered(), sel = g_page == i && !g_search[0];
-    if (sel || hov) dl->AddRectFilled(a, b, imc(sel ? kRaised : kHover), kRound);
-    text(dl, sel ? g_fStrong : g_fMain, { a.x + 10.f, midY(g_fMain, a.y, rowH - 2.f) }, sel || hov ? kText : kDim, kPageNames[i]);
-    if (i < 4 && on[i]) {
-      std::string n = std::to_string(on[i]);
-      text(dl, g_fSmall, { b.x - 10.f - textW(g_fSmall, n.c_str()), midY(g_fSmall, a.y, rowH - 2.f) }, sel ? kAccent : kFaint, n.c_str());
-    }
-    y += rowH;
-  }
+  const float sw = std::min(220.f, w * 0.34f), sx = p.x + w - sw - 8.f;
+  dl->AddRectFilled(p, { p.x + w, p.y + kHead + kTabs }, imc(kRail));
+  dragWindow("##drag", p, { w - sw - 16.f, kHead });
+  text(dl, g_fTitle, { p.x + kPad, midY(g_fTitle, p.y, kHead) }, kText, branding::name);
+  const float nx = p.x + kPad + textW(g_fTitle, branding::name) + 18.f;
   char fps[16];
   snprintf(fps, sizeof(fps), "%d fps", client().fps);
-  const float fw = textW(g_fSmall, fps), fy = midY(g_fSmall, p.y + h - 44.f, 40.f);
-  text(dl, g_fSmall, { p.x + w - 20.f - fw, fy }, kFaint, fps);
-  text(dl, g_fSmall, { p.x + 20.f, fy }, kFaint, fit(g_fSmall, client().currentConfig, w - 52.f - fw).c_str());
+  const float fw = textW(g_fSmall, "0000 fps");
+  if (nx + fw < sx) text(dl, g_fSmall, { nx, midY(g_fSmall, p.y + 1.f, kHead) }, kDim, fps);
+  if (sx - nx - fw - 30.f > 60.f) text(dl, g_fSmall, { nx + fw + 6.f, midY(g_fSmall, p.y + 1.f, kHead) }, kDim, fit(g_fSmall, "Profile: " + client().currentConfig, sx - nx - fw - 30.f).c_str());
+  searchBox({ sx, p.y + 8.f }, sw, kHead - 16.f);
+
+  float sum = 0.f;
+  for (const char* n : kPageNames) sum += textW(g_fStrong, n);
+  const float pad = std::max(2.f, (w - sum) / (PCount * 2)), y = p.y + kHead;
+  line(dl, { p.x, y }, { p.x + w, y });
+  float x = p.x;
+  for (int i = 0; i < PCount; i++) {
+    const float tw = i == PCount - 1 ? p.x + w - x : std::floor(textW(g_fStrong, kPageNames[i]) + pad * 2.f);
+    const ImVec2 a{ x, y + 1.f }, b{ x + tw, y + kTabs };
+    ImGui::SetCursorScreenPos(a);
+    if (ImGui::InvisibleButton(kPageNames[i], { tw, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); }
+    const bool hov = ImGui::IsItemHovered(), sel = g_page == i && !g_search[0];
+    if (sel || hov) dl->AddRectFilled(a, b, imc(sel ? kAccent : kHover));
+    if (i) line(dl, { x, y }, { x, y + kTabs });
+    text(dl, g_fStrong, { x + (tw - textW(g_fStrong, kPageNames[i])) * 0.5f, midY(g_fStrong, y, kTabs) }, sel ? kOnAccent : hov ? kText : kDim, kPageNames[i]);
+    x += tw;
+  }
+  line(dl, { p.x, y + kTabs }, { p.x + w, y + kTabs });
 }
 
 static void searchBox(ImVec2 p, float w, float h) {
@@ -746,7 +782,7 @@ static void searchBox(ImVec2 p, float w, float h) {
   const bool active = ImGui::IsItemActive();
   ImGui::PopStyleVar();
   ImGui::PopFont();
-  if (active) dl->AddRect(p, { p.x + w, p.y + h }, imc(kFaint), kRound);
+  if (active) dl->AddRect(p, { p.x + w, p.y + h }, imc(kText));
   const ImVec2 c{ p.x + 16.f, p.y + h * 0.5f };
   dl->AddCircle({ c.x - 1.f, c.y - 1.f }, 4.5f, imc(kFaint), 18, 1.5f);
   dl->AddLine({ c.x + 2.4f, c.y + 2.4f }, { c.x + 6.f, c.y + 6.f }, imc(kFaint), 1.7f);
@@ -758,45 +794,48 @@ static void searchBox(ImVec2 p, float w, float h) {
 
 static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mods, const std::string& q) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const float x = p.x + kPad, right = p.x + w - kPad, top = p.y + 20.f, ch = 34.f;
+  const float x = p.x + kPad, right = p.x + w - kPad;
   const bool modulePage = !q.empty() || g_page <= PHud || g_page == PSettings;
-  text(dl, g_fTitle, { x, midY(g_fTitle, top, ch) }, kText, q.empty() ? kPageNames[g_page] : "Search");
-  const float titleR = x + textW(g_fTitle, q.empty() ? kPageNames[g_page] : "Search") + 16.f;
-  float r = right;
-  if (modulePage) {
-    const float sw = std::min(190.f, right - titleR - 118.f);
-    r -= sw;
-    searchBox({ r, top }, sw, ch);
-    r -= 10.f;
+  float top = p.y + 12.f;
+  if (modulePage && (!q.empty() || g_page != PSettings)) { // how many, and what to show
+    int on = 0;
+    for (Module* m : mods) on += m->enabled.load();
+    char count[48];
+    if (q.empty()) snprintf(count, sizeof(count), "%d of %d on", on, (int)mods.size());
+    else snprintf(count, sizeof(count), "%d found", (int)mods.size());
+    text(dl, g_fSmall, { x, midY(g_fSmall, top, 26.f) }, kDim, count);
     if (q.empty() && g_page == PHud) {
       const float bw = buttonW("Edit layout");
-      if (button("Edit layout", { r - bw, top }, bw, ch)) g_layout = true;
-      r -= bw;
+      if (button("Edit layout", { right - bw, top }, bw, 26.f)) g_layout = true;
     } else if (q.empty() && g_page < PFavorites) {
-      int k = segments("##filter", { "All", "On" }, g_onlyOn ? 1 : 0, { r - 96.f, top }, 96.f, ch);
+      int k = segments("##filter", { "All", "On" }, g_onlyOn ? 1 : 0, { right - 96.f, top }, 96.f, 26.f);
       if (k >= 0) g_onlyOn = k == 1;
-      r -= 96.f;
     }
+    top += 36.f;
   }
-  dragWindow("##drag2", { p.x, p.y }, { w, 18.f });
-  dragWindow("##drag3", { p.x, top }, { r - p.x - 8.f, ch });
 
-  ImGui::SetCursorScreenPos({ x - 12.f, top + ch + 16.f });
+  const float inset = modulePage ? 10.f : 0.f; // the boxes of the rows line up with the text above
+  ImGui::SetCursorScreenPos({ x - inset, top });
   ImGui::PushID(q.empty() ? g_page : PCount);
-  ImGui::BeginChild("##list", { w - kPad * 2.f + 24.f, p.y + h - (top + ch + 16.f) - 12.f });
-  const float lw = w - kPad * 2.f + 12.f;
+  ImGui::BeginChild("##list", { w - kPad * 2.f + inset + 14.f, p.y + h - top - 8.f });
+  const float lw = w - kPad * 2.f + inset;
   if (!modulePage) {
-    ImGui::Indent(12.f);
-    if (g_page == PFriends) friendsList(lw - 12.f);
-    if (g_page == PProfiles) profilesList(std::min(lw - 12.f, 560.f));
-    ImGui::Unindent(12.f);
+    if (g_page == PFriends) friendsList(lw);
+    if (g_page == PProfiles) profilesList(std::min(lw, 560.f));
   } else {
     if (g_page == PSettings && q.empty()) {
       ImVec2 a = ImGui::GetCursorScreenPos();
-      if (listRow(kAppearance, "Appearance", "Color, background and menu key", g_sel[PSettings] == kAppearance, true, lw, 0.f)) { g_sel[PSettings] = kAppearance; g_detail = true; }
+      if (listRow(kAppearance, "Appearance", "Colors, background and menu key", g_sel[PSettings] == kAppearance, nullptr, lw, 0.f)) { g_sel[PSettings] = kAppearance; g_detail = true; }
       rowEnd(a, lw, kRowH);
     }
-    for (Module* m : mods) moduleRow(*m, lw, !q.empty());
+    // two columns read from top to bottom, one after the other
+    const int cols = lw >= 500.f && (g_page != PSettings || !q.empty()) ? 2 : 1, rows = ((int)mods.size() + cols - 1) / cols;
+    const float gap = 12.f, colW = std::floor((lw - gap * (cols - 1)) / cols);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    for (int i = 0; i < (int)mods.size(); i++) {
+      ImGui::SetCursorScreenPos({ o.x + (i / rows) * (colW + gap), o.y + (i % rows) * kRowH });
+      moduleRow(*mods[i], colW, !q.empty());
+    }
     if (mods.empty()) {
       if (!q.empty()) emptyState("No module called \"" + std::string(g_search) + "\"", "Check the spelling or search for part of the name.", lw);
       else if (g_page == PFavorites) emptyState("No favorites yet", "Click the star next to a module's name to keep it here.", lw);
@@ -809,20 +848,19 @@ static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mod
 
 static void drawWindow() {
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
-  const float W = std::min(1080.f, disp.x - 24.f), H = std::min(690.f, disp.y - 24.f);
+  const float W = std::min(980.f, disp.x - 24.f), H = std::min(640.f, disp.y - 24.f);
   if (g_pos.x < 0.f) g_pos = { std::floor((disp.x - W) * 0.5f), std::floor((disp.y - H) * 0.5f) };
   g_pos.x = std::clamp(g_pos.x, 0.f, std::max(0.f, disp.x - W));
   g_pos.y = std::clamp(g_pos.y, 0.f, std::max(0.f, disp.y - H));
-  const bool wide = W >= 900.f;
-  const float railW = wide ? 184.f : 156.f;
+  const bool wide = W >= 700.f;
 
-  ImGui::SetNextWindowPos({ g_pos.x, std::floor(g_pos.y + (1.f - g_anim) * 10.f) }, ImGuiCond_Always);
+  ImGui::SetNextWindowPos({ std::floor(g_pos.x), std::floor(g_pos.y) }, ImGuiCond_Always);
   ImGui::SetNextWindowSize({ W, H }, ImGuiCond_Always);
   ImGui::Begin("##menu", nullptr, kBare);
   ImVec2 p = ImGui::GetWindowPos();
-  drawRail(p, railW, H);
-  const ImVec2 body{ p.x + railW, p.y };
-  const float bodyW = W - railW;
+  drawTop(p, W);
+  const ImVec2 body{ p.x, p.y + kHead + kTabs };
+  const float bodyH = H - kHead - kTabs;
 
   std::string q = lower(trim(g_search));
   std::vector<Module*> mods = pageModules(g_page, q);
@@ -835,15 +873,14 @@ static void drawWindow() {
   else if (sel != kAppearance && !mods.empty() && std::none_of(mods.begin(), mods.end(), [&](Module* m) { return m->id == sel; })) sel = mods[0]->id;
   const bool hasSel = g_page != PProfiles && (sel == kAppearance || g_page == PFriends || g_page == PMacros || !mods.empty() || !q.empty()) && !sel.empty();
 
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (g_page == PMacros && q.empty()) drawInspector(body, std::min(bodyW, 620.f), H, sel, false);
+  if (g_page == PMacros && q.empty()) drawInspector(body, std::min(W, 520.f), bodyH, sel, false);
   else if (wide && hasSel) {
-    const float iw = 348.f;
-    drawList(body, bodyW - iw, H, mods, q);
-    line(dl, { p.x + W - iw, p.y + 1.f }, { p.x + W - iw, p.y + H - 1.f });
-    drawInspector({ p.x + W - iw, p.y }, iw, H, sel, false);
-  } else if (g_detail && hasSel) drawInspector(body, bodyW, H, sel, true);
-  else drawList(body, bodyW, H, mods, q);
+    const float iw = std::min(350.f, W * 0.46f);
+    drawList(body, W - iw, bodyH, mods, q);
+    line(ImGui::GetWindowDrawList(), { p.x + W - iw, body.y }, { p.x + W - iw, p.y + H });
+    drawInspector({ p.x + W - iw, body.y }, iw, bodyH, sel, false);
+  } else if (g_detail && hasSel) drawInspector(body, W, bodyH, sel, true);
+  else drawList(body, W, bodyH, mods, q);
   ImGui::End();
 }
 
@@ -904,19 +941,19 @@ static void drawHudHandles() {
     };
     bool dragHot = dragArea("##dragbar", { wx, barY }, { w - 56.f, kHudBar });
     dragHot |= dragArea("##dragelem", { wx, elem.y }, { w, h });
-    dl->AddRect(elem, { elem.x + m->hudW, elem.y + h }, imc(dragHot ? kAccent : kDim), 4.f, 0, dragHot ? 1.5f : 1.f);
-    dl->AddRectFilled({ wx, barY }, { wx + w, barY + kHudBar }, imc(kRail), 5.f);
+    dl->AddRect(elem, { elem.x + m->hudW, elem.y + h }, imc(dragHot ? kAccent : 0xFFFFFFFF), 0.f, 0, dragHot ? 1.5f : 1.f);
+    dl->AddRectFilled({ wx, barY }, { wx + w, barY + kHudBar }, imc(kRail));
     ImGui::PushFont(g_fSmall);
     text(dl, g_fSmall, { wx + 12.f, midY(g_fSmall, barY, kHudBar) }, kText, he.label);
     ImGui::PopFont();
     ImGui::SetCursorScreenPos({ wx + w - 56.f, barY });
     if (ImGui::InvisibleButton("##pin", { 28.f, kHudBar })) { m->hudPinned = !m->hudPinned; client().scheduleSave(); }
     bool pinHot = ImGui::IsItemHovered();
-    pinIcon(dl, { wx + w - 42.f, barY + kHudBar * 0.5f }, m->hudPinned ? 0xFFFFFFFF : kFaint);
+    pinIcon(dl, { wx + w - 42.f, barY + kHudBar * 0.5f }, m->hudPinned ? kText : kFaint);
     if (pinHot) tooltip(m->hudPinned ? "Shown while you play. Click to only show it here" : "Only shown here. Click to show it while you play");
     ImGui::SetCursorScreenPos({ wx + w - 28.f, barY });
     if (ImGui::InvisibleButton("##dots", { 28.f, kHudBar })) ImGui::OpenPopup("##modsettings");
-    dots(dl, { wx + w - 14.f, barY + kHudBar * 0.5f }, ImGui::IsItemHovered() ? 0xFFFFFFFF : kDim);
+    dots(dl, { wx + w - 14.f, barY + kHudBar * 0.5f }, ImGui::IsItemHovered() ? kText : kDim);
     modulePopup(*m, he.label);
     ImGui::End();
   }
@@ -944,6 +981,8 @@ static std::string stateJson() {
   nlohmann::json j;
   j["window"] = { g_pos.x, g_pos.y };
   j["page"] = kPageNames[g_page];
+  j["hue"] = theme::liveHue; // Grinch.exe takes its colors from here
+  j["tone"] = theme::liveTone;
   return j.dump();
 }
 static void stateLoad() {
@@ -957,7 +996,7 @@ static void stateLoad() {
     for (int i = 0; i < PCount; i++) if (page == kPageNames[i]) g_page = i;
   } catch (const nlohmann::json::exception&) { // a damaged file: the defaults
   }
-  g_saved = stateJson();
+  g_saved = data;
 }
 static void stateSave() {
   if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left)) return;
