@@ -1120,8 +1120,9 @@ namespace {
 struct ChamsB : Behavior {
   bool visible(Game& game, const GameSnapshot& snap, const EntityInfo& e) {
     Vec3 to = effPos(snap, e) + Vec3(0, e.size.y * 0.5f, 0);
-    for (int i = 1; i <= 4; i++) {
-      Vec3 p = snap.self.eye + (to - snap.self.eye) * (i / 5.f);
+    const int n = std::min(256, std::max(1, (int)(snap.self.eye.distTo(to) / 0.3f)));
+    for (int i = 1; i < n; i++) {
+      Vec3 p = snap.self.eye + (to - snap.self.eye) * ((float)i / (float)n);
       if (game.blockAt(p)) return false;
     }
     return true;
