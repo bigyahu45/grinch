@@ -54,7 +54,10 @@ nlohmann::json Macros::save() const {
   nlohmann::json out = nlohmann::json::array();
   for (auto& m : list) {
     nlohmann::json steps = nlohmann::json::array(), conditions = nlohmann::json::array();
-    for (auto& s : m.steps) steps.push_back({ { "kind", s.kind }, { "key", s.key }, { "wait", s.wait } });
+    for (auto& s : m.steps) {
+      steps.push_back({ { "kind", s.kind }, { "key", s.key }, { "wait", s.wait } });
+      if (s.ownDelay()) { steps.back()["min"] = s.delayMin; steps.back()["max"] = s.delayMax; }
+    }
     for (auto& c : m.conditions) conditions.push_back({ { "slot", c.slot }, { "item", c.item } });
     out.push_back({ { "name", m.name }, { "on", m.enabled }, { "key", m.key }, { "repeat", m.repeat }, { "min", m.delayMin },
                     { "max", m.delayMax }, { "steps", std::move(steps) }, { "if", std::move(conditions) } });
@@ -81,8 +84,12 @@ void Macros::load(const nlohmann::json& j) {
     m.delayMax = std::max(m.delayMin, number(e, "max", 80, 0, 5000));
     if (e.contains("steps") && e["steps"].is_array())
       for (auto& s : e["steps"])
-        if (s.is_object() && m.steps.size() < kMost)
-          m.steps.push_back({ number(s, "kind", 0, 0, MacroStep::KindCount - 1), number(s, "key", 0, 0, 511), number(s, "wait", 500, 0, 60000) });
+        if (s.is_object() && m.steps.size() < kMost) {
+          MacroStep step{ number(s, "kind", 0, 0, MacroStep::KindCount - 1), number(s, "key", 0, 0, 511), number(s, "wait", 500, 0, 60000) };
+          step.delayMin = number(s, "min", -1, 0, 5000);
+          if (step.delayMin >= 0) step.delayMax = std::max(step.delayMin, number(s, "max", step.delayMin, 0, 5000));
+          m.steps.push_back(step);
+        }
     if (e.contains("if") && e["if"].is_array())
       for (auto& c : e["if"])
         if (c.is_object() && m.conditions.size() < kMost)
@@ -125,7 +132,13 @@ void Macros::frame(uint64_t now, bool blocked, const PlayerInfo& self, const std
     const Macro* m = find(r.id);
     bool done = !m || !m->enabled;
     if (!done && now >= r.due) {
-      auto delay = [&] { return (uint64_t)rng_.irange(m->delayMin, std::max(m->delayMin, m->delayMax)); };
+      // after the step that was just done
+      auto delay = [&] {
+        const MacroStep* s = r.at && r.at <= m->steps.size() ? &m->steps[r.at - 1] : nullptr;
+        const bool own = s && s->ownDelay();
+        const int lo = own ? s->delayMin : m->delayMin, hi = own ? s->delayMax : m->delayMax;
+        return (uint64_t)rng_.irange(lo, std::max(lo, hi));
+      };
       if (r.tapped) {
         release(r.tapped);
         r.tapped = 0;

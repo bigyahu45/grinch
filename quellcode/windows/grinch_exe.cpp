@@ -59,7 +59,7 @@ void block(HDC dc, const RECT& r, uint32_t c, bool edge = true) {
 }
 // The menu keeps its colors in menu.json. Without one: the defaults.
 bool readColors() {
-  float hue = theme::kDefaultHue, tone = theme::kDefaultTone;
+  float hue = theme::kDefaultHue, tone = theme::kDefaultTone, client = theme::kNoColor;
   wchar_t local[MAX_PATH] = {};
   DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
   if (n && n < MAX_PATH) {
@@ -77,10 +77,12 @@ bool readColors() {
     };
     number("\"hue\":", hue, 360.f);
     number("\"tone\":", tone, 100.f);
+    number("\"client\":", client, 360.f); // below 0: none
   }
-  const bool changed = hue != theme::liveHue || tone != theme::liveTone;
+  const bool changed = hue != theme::liveHue || tone != theme::liveTone || client != theme::liveClientHue;
   theme::setHue(hue);
   theme::setTone(tone);
+  theme::setClientHue(client);
   return changed;
 }
 void text(HDC dc, HFONT f, uint32_t c, RECT r, const std::wstring& s, UINT format) {

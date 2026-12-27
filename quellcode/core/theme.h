@@ -1,6 +1,7 @@
 // GRINCH shared palette. All colors are 0xAARRGGBB everywhere in core;
 // renderers convert to their native format (ImGui wants ABGR floats) via abgr().
 #pragma once
+#include <cmath>
 #include <cstdint>
 
 namespace grinch::theme {
@@ -8,7 +9,7 @@ namespace grinch::theme {
 constexpr uint32_t ACCENT = 0xFFAFE6C1; // the default only: draw with accent()
 constexpr uint32_t ON_ACCENT = 0xFF141414; // text on a pastel
 
-// Surfaces: only their brightness against INK counts, tint() puts them on the picked black to white.
+// Surfaces: only their brightness against INK counts, tint() puts them on the picked client color.
 constexpr uint32_t INK    = 0xFF1B211F; // window
 constexpr uint32_t RAIL   = 0xFF151A18; // navigation, HUD bars
 constexpr uint32_t RAISED = 0xFF27302C; // selection, fields
@@ -80,6 +81,9 @@ inline float liveHue = kDefaultHue;
 inline void setHue(float hue) { liveHue = hue; }
 static constexpr float kDefaultTone = 7.f; // 0 black .. 100 white
 inline float liveTone = kDefaultTone;
+static constexpr float kNoColor = -20.f; // below 0: plain greys
+inline float liveClientHue = kNoColor;   // the color of the surfaces, apart from the accent
+inline void setClientHue(float hue) { liveClientHue = hue; }
 inline void setTone(float tone) { liveTone = tone < 0.f ? 0.f : tone > 100.f ? 100.f : tone; }
 
 inline uint32_t accent() { return hueColor(liveHue); }
@@ -90,6 +94,16 @@ inline uint32_t grey(float v) {
   const uint32_t b = (uint32_t)((v < 0.f ? 0.f : v > 255.f ? 255.f : v) + 0.5f);
   return 0xFF000000u | b << 16 | b << 8 | b;
 }
+// Black over a pastel to white, as bright as grey(v): text reads the same on every hue.
+inline uint32_t surface(float v, float hue) {
+  if (hue < 0.f) return grey(v);
+  v = v < 0.f ? 0.f : v > 255.f ? 255.f : v;
+  const uint32_t c = hsv(hue, kPastel, 1.f);
+  auto linear = [](float x) { return std::pow(x, 2.2f); };
+  const float bright = 255.f * std::pow(0.2126f * linear(r(c)) + 0.7152f * linear(g(c)) + 0.0722f * linear(b(c)), 1.f / 2.2f);
+  return v <= bright ? mix(BLACK, c, v / bright) : mix(c, WHITE, (v - bright) / (255.f - bright));
+}
+inline uint32_t surface(float v) { return surface(v, liveClientHue); }
 inline constexpr float kFlip = 118.f; // white and black text are equally readable on this grey
 inline float toneByte() { return liveTone * 2.55f; }
 inline bool light() { return toneByte() >= kFlip; }
@@ -98,11 +112,11 @@ inline float middle() { const float d = toneByte() - kFlip; return 1.f - (d < 0.
 // A surface on the picked black to white: the same steps between surfaces, turned around on a light one.
 inline uint32_t tint(uint32_t base) {
   const float step = (g(base) - g(INK)) * 255.f * (1.f - 0.7f * middle());
-  return (grey(toneByte() + (light() ? -step : step)) & 0x00FFFFFFu) | (base & 0xFF000000u);
+  return (surface(toneByte() + (light() ? -step : step)) & 0x00FFFFFFu) | (base & 0xFF000000u);
 }
 inline uint32_t text() { return light() ? grey(20.f * (1.f - middle())) : grey(236.f + 19.f * middle()); }
-inline uint32_t textDim() { return mix(grey(toneByte()), text(), 0.70f + 0.25f * middle()); }
-inline uint32_t textFaint() { return mix(grey(toneByte()), text(), 0.50f + 0.35f * middle()); }
+inline uint32_t textDim() { return mix(surface(toneByte()), text(), 0.70f + 0.25f * middle()); }
+inline uint32_t textFaint() { return mix(surface(toneByte()), text(), 0.50f + 0.35f * middle()); }
 inline uint32_t accentText() { return light() ? text() : accent(); } // a pastel cannot be read on white
 inline uint32_t wash(uint32_t alpha) { return (text() & 0x00FFFFFFu) | alpha << 24; }
 

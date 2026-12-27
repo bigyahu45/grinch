@@ -57,6 +57,24 @@ int main() {
   }
   CHECK(gaps.size() > 5 && *gaps.begin() < 125 && *gaps.rbegin() > 175);
 
+  // a step with its own delay; the others keep the macro's
+  m.find(id)->steps[0].delayMin = 300; m.find(id)->steps[0].delayMax = 340;
+  for (int round = 0; round < 20; round++) {
+    events.clear();
+    m.pressed(keys::K_G);
+    run(m, 1500);
+    CHECK(events.size() == 6);
+    if (events.size() != 6) break;
+    const uint64_t own = events[2].at - events[1].at, other = events[4].at - events[3].at;
+    CHECK(own >= 300 && own <= 345 && other >= 100 && other <= 205);
+  }
+  m.find(id)->steps[0].delayMin = m.find(id)->steps[0].delayMax = 0; // none at all is a delay too
+  events.clear();
+  m.pressed(keys::K_G);
+  run(m, 1500);
+  CHECK(events.size() == 6 && events[2].at - events[1].at <= 5);
+  m.find(id)->steps[0].delayMin = m.find(id)->steps[0].delayMax = -1;
+
   // conditions: every one of them has to be true
   m.find(id)->conditions = { { 1, "Ender Pearl" }, { MacroCondition::kAnySlot, "minecraft:totem_of_undying" }, { 0, "empty" } };
   auto starts = [&] { events.clear(); m.pressed(keys::K_G); run(m, 1200); return !events.empty(); };
@@ -128,6 +146,7 @@ int main() {
   Macro& s = client().macros.add();
   s.name = "Pearl"; s.key = keys::K_G; s.enabled = false; s.repeat = true; s.delayMin = 30; s.delayMax = 90;
   s.steps = { { MacroStep::Press, keys::K_2 }, { MacroStep::Wait, 0, 750 } };
+  s.steps[0].delayMin = 0; s.steps[0].delayMax = 250;
   s.conditions = { { 1, "ender_pearl" } };
   client().saveConfig("macros");
   client().macros.list.clear();
@@ -137,14 +156,15 @@ int main() {
     const Macro& l = client().macros.list[0];
     CHECK(l.name == "Pearl" && l.key == keys::K_G && !l.enabled && l.repeat && l.delayMin == 30 && l.delayMax == 90);
     CHECK(l.steps.size() == 2 && l.steps[0].key == keys::K_2 && l.steps[1].kind == MacroStep::Wait && l.steps[1].wait == 750);
+    CHECK(l.steps[0].delayMin == 0 && l.steps[0].delayMax == 250 && !l.steps[1].ownDelay());
     CHECK(l.conditions.size() == 1 && l.conditions[0].slot == 1 && l.conditions[0].item == "ender_pearl");
   }
   CHECK(client().loadConfig("none") && client().macros.list.empty());
   // damaged entries cannot do harm
-  client().macros.load(nlohmann::json::parse(R"([1,{"name":5,"min":900,"max":-4,"key":99999,"steps":[{"kind":77,"key":-3},"x"],"if":[{"slot":400}]}])"));
+  client().macros.load(nlohmann::json::parse(R"([1,{"name":5,"min":900,"max":-4,"key":99999,"steps":[{"kind":77,"key":-3,"min":80,"max":-9},{"max":70},"x"],"if":[{"slot":400}]}])"));
   CHECK(client().macros.list.size() == 1);
   const Macro& d = client().macros.list[0];
-  CHECK(d.delayMin == 900 && d.delayMax == 900 && d.key == 511 && d.steps.size() == 1 && d.steps[0].kind == MacroStep::Wait && d.conditions[0].slot == MacroCondition::kAnySlot);
+  CHECK(d.delayMin == 900 && d.delayMax == 900 && d.key == 511 && d.steps.size() == 2 && d.steps[0].delayMin == 80 && d.steps[0].delayMax == 80 && !d.steps[1].ownDelay() && d.steps[0].kind == MacroStep::Wait && d.conditions[0].slot == MacroCondition::kAnySlot);
 
   std::printf("%s\n", failures ? "FAILED" : "macros ok");
   return failures != 0;

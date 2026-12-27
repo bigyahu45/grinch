@@ -679,19 +679,33 @@ static void profilesList(float w) {
 }
 
 // ---------------------------------------------------------------- settings of the selection
+static void heading(const char* title, float w) {
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  text(ImGui::GetWindowDrawList(), g_fStrong, { p.x, midY(g_fStrong, p.y, 24.f) }, kText, title);
+  rowEnd(p, w, 26.f);
+}
 static void appearanceRows(float w) {
   Module* o = client().mm().byId("options");
   Setting* hue = o ? o->find("options-gui-hue") : nullptr;
   Setting* tone = o ? o->find("options-gui-tone") : nullptr;
+  Setting* base = o ? o->find("options-gui-client-hue") : nullptr;
   Setting* bg = o ? o->find("options-menu-background") : nullptr;
   Setting* blur = o ? o->find("options-menu-blur") : nullptr;
-  if (hue && tone) {
-    float h = hue->f / 360.f, t = tone->f / 100.f;
+  if (hue && tone && base) {
+    // the bar starts with a stretch of plain grey, then every hue
+    auto hueAt = [](float x) { const float v = theme::kNoColor + x * (360.f - theme::kNoColor); return v < 0.f ? theme::kNoColor : v; };
+    float c = (base->f - theme::kNoColor) / (360.f - theme::kNoColor), t = tone->f / 100.f, h = hue->f / 360.f;
+    heading("Client color", w);
+    if (colorBar("##base", "Color", c, w, [&](float x) { return theme::surface(200.f, hueAt(x)); })) { base->f = std::round(hueAt(c)); client().scheduleSave(); }
+    if (colorBar("##tone", "Black to white", t, w, [](float x) { return theme::surface(x * 255.f); })) { tone->f = std::round(t * 100.f); client().scheduleSave(); }
+    heading("Accent color", w);
     if (colorBar("##hue", "Color", h, w, [](float x) { return theme::hueColor(x * 360.f); })) { hue->f = std::round(h * 360.f); client().scheduleSave(); }
-    if (colorBar("##tone", "Black to white", t, w, [](float x) { return theme::grey(x * 255.f); })) { tone->f = std::round(t * 100.f); client().scheduleSave(); }
     ImVec2 p = ImGui::GetCursorScreenPos();
-    if (button("Reset colors", { p.x, p.y + 2.f }, buttonW("Reset colors"), 28.f)) { hue->f = theme::kDefaultHue; tone->f = theme::kDefaultTone; client().scheduleSave(); }
-    rowEnd(p, w, 40.f);
+    if (button("Reset colors", { p.x, p.y + 2.f }, buttonW("Reset colors"), 28.f)) {
+      base->f = theme::kNoColor; hue->f = theme::kDefaultHue; tone->f = theme::kDefaultTone;
+      client().scheduleSave();
+    }
+    rowEnd(p, w, 44.f);
   }
   if (bg && client().menuBackdropControl.load()) {
     settingControl("menu", *bg, w);
@@ -745,18 +759,12 @@ static void macroList(float w) {
   }
 }
 
-// Two ends on one track. Short times get more room than long ones.
-static bool delayRange(int& lo, int& hi, float w) {
+// Two ends on one track, 16 px high. Short times get more room than long ones.
+static bool delayTrack(int& lo, int& hi, ImVec2 p, float w) {
   static int grabbed = -1;
   constexpr float kMax = 2000.f;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  char val[48];
-  snprintf(val, sizeof(val), lo == hi ? "%d ms" : "%d to %d ms", lo, hi);
-  settingLabel(p, w - textW(g_fSmall, val) - 12.f, 24.f, "Delay between steps", "Drag both ends. Every delay is picked anew from this range.");
-  text(dl, g_fSmall, { p.x + w - textW(g_fSmall, val), midY(g_fSmall, p.y, 24.f) }, kText, val);
   auto pos = [&](int ms) { return std::sqrt(std::clamp(ms / kMax, 0.f, 1.f)); };
-  ImGui::SetCursorScreenPos({ p.x, p.y + 24.f });
+  ImGui::SetCursorScreenPos(p);
   ImGui::InvisibleButton("##delay", { w, 16.f });
   const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
   bool changed = false;
@@ -774,8 +782,38 @@ static bool delayRange(int& lo, int& hi, float w) {
     if (grabbed && lo > hi) lo = hi;
     if (!grabbed && hi < lo) hi = lo;
   }
-  drawTrack(dl, { p.x, p.y + 24.f }, w, pos(lo), pos(hi), hot, 2);
+  drawTrack(ImGui::GetWindowDrawList(), p, w, pos(lo), pos(hi), hot, 2);
+  return changed;
+}
+static std::string delayText(int lo, int hi) {
+  return lo == hi ? std::to_string(lo) + " ms" : std::to_string(lo) + " to " + std::to_string(hi) + " ms";
+}
+static bool delayRange(int& lo, int& hi, float w) {
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const std::string val = delayText(lo, hi);
+  const float vw = textW(g_fSmall, val.c_str());
+  settingLabel(p, w - vw - 12.f, 24.f, "Delay between steps", "Drag both ends. Every delay is picked anew from this range. A step can have its own below.");
+  text(ImGui::GetWindowDrawList(), g_fSmall, { p.x + w - vw, midY(g_fSmall, p.y, 24.f) }, kText, val.c_str());
+  const bool changed = delayTrack(lo, hi, { p.x, p.y + 24.f }, w);
   rowEnd(p, w, 50.f);
+  return changed;
+}
+// The delay after one step: the macro's until it is dragged here.
+static bool stepDelay(const Macro& m, MacroStep& s, float w) {
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float h = 26.f, x = p.x + 22.f;
+  const bool own = s.ownDelay();
+  int lo = own ? s.delayMin : m.delayMin, hi = own ? s.delayMax : m.delayMax;
+  const std::string val = "then " + delayText(lo, hi);
+  text(ImGui::GetWindowDrawList(), g_fSmall, { p.x + w - 28.f - textW(g_fSmall, val.c_str()), midY(g_fSmall, p.y, h) }, own ? kText : kFaint, val.c_str());
+  bool changed = delayTrack(lo, hi, { x, p.y + 4.f }, w - 22.f - 28.f - 138.f);
+  if (changed) { s.delayMin = lo; s.delayMax = hi; }
+  if (!ImGui::IsItemActive() && hoverDelay()) tooltip(own ? "Delay after this step" : "Delay after this step. Drag to give it its own, until then it is the one above.");
+  if (own) {
+    if (crossButton("##same", { p.x + w - 22.f, p.y + 2.f }, 22.f)) { s.delayMin = s.delayMax = -1; changed = true; }
+    if (hoverDelay()) tooltip("Back to the delay above");
+  }
+  rowEnd(p, w, h + 6.f);
   return changed;
 }
 
@@ -850,6 +888,7 @@ static void macroEditor(Macro& m, float w) {
     }
     if (crossButton("##del", { p.x + w - 22.f, p.y + 5.f }, 22.f)) drop = i;
     rowEnd(p, w, h);
+    if (s.kind != MacroStep::Wait) changed |= stepDelay(m, s, w);
     ImGui::PopID();
   }
   if (up > 0) { std::swap(m.steps[up], m.steps[up - 1]); changed = true; g_captureTarget.clear(); }
@@ -988,7 +1027,7 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   else {
     bool any = false;
     for (auto& s : m->settings) {
-      if (s.id == "options-gui-hue" || s.id == "options-gui-tone" || s.id == "options-menu-background" || s.id == "options-menu-blur") continue; // on the Appearance page
+      if (s.id == "options-gui-client-hue" || s.id == "options-gui-hue" || s.id == "options-gui-tone" || s.id == "options-menu-background" || s.id == "options-menu-blur") continue; // on the Appearance page
       settingControl(m->id, s, cw);
       any = true;
     }
@@ -1279,6 +1318,7 @@ static std::string stateJson() {
   j["page"] = kPageNames[g_page];
   j["hue"] = theme::liveHue; // Grinch.exe takes its colors from here
   j["tone"] = theme::liveTone;
+  j["client"] = theme::liveClientHue;
   return j.dump();
 }
 static void stateLoad() {

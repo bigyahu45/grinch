@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.25-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.25-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.26-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.26-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.25**
+**Neueste Version: 0.26**
 
-Diagnose: Die Mod schreibt `[Grinch 0.25] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.26] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -113,6 +113,13 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Menü: Profile mit Sonderzeichen lassen sich laden, beim Wechsel geht nichts verloren. Regler mit kleinem Bereich haben Nachkommastellen. Nach dem Schließen läuft die Figur nicht mehr weiter.
 - `Grinch.exe` öffnet sich nach einem Update auch dann sichtbar, wenn sie minimiert war.
 - Anders als vorher: Reach greift seltener, weil „Chance“ (ab Werk 60) jetzt zählt. No Miss Delay schluckt Klicks ins Leere, statt das Angriffstempo zu erhöhen. Player ESP zeigt ab Werk auch Items und Kristalle.
+
+0.26: Eigene Farbe für den Client, eigene Pause für jeden Makro-Schritt.
+- Settings → Appearance: zuerst „Client color“ mit zwei Balken (Farbe und Schwarz bis Weiß) für Menü, HUD-Karten und `Grinch.exe`, darunter „Accent color“ für alles, was an ist. Ganz links ist die Client-Farbe grau wie bisher.
+- Die Schrift bleibt auf jeder Farbe und Helligkeit lesbar.
+- Makros: Unter jedem Schritt steht seine Pause als Spanne. Sie folgt „Delay between steps“, bis du sie ziehst. Das Kreuz daneben stellt sie zurück. Alte Makros laufen unverändert.
+
+![Farben](bilder/farben.png)
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)

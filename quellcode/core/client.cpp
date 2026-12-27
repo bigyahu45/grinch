@@ -251,7 +251,7 @@ void Client::notify(const std::string& text, uint32_t color, float life) {
 
 // ---------------------------------------------------------------- frame pipeline
 void Client::applyThemeColor() {
-  if (Module* o = mm_.byId("options")) { theme::setHue(o->fval("options-gui-hue")); theme::setTone(o->fval("options-gui-tone")); }
+  if (Module* o = mm_.byId("options")) { theme::setClientHue(o->fval("options-gui-client-hue")); theme::setHue(o->fval("options-gui-hue")); theme::setTone(o->fval("options-gui-tone")); }
 }
 
 void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {

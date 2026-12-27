@@ -16,6 +16,8 @@ struct MacroStep {
   int kind = Press;
   int key = 0;     // GLFW code, or keys::K_MOUSE_LEFT / RIGHT / MIDDLE
   int wait = 500;  // ms, Wait only
+  int delayMin = -1, delayMax = -1; // ms after this step; -1: as the macro says
+  bool ownDelay() const { return delayMin >= 0 && delayMax >= delayMin; }
 };
 struct MacroCondition {
   int slot = 0;     // 0-8, kAnySlot
@@ -28,7 +30,7 @@ struct Macro {
   bool enabled = true;
   int key = 0;
   bool repeat = false;            // again and again while the key is held
-  int delayMin = 40, delayMax = 80; // ms between two steps, picked anew each time
+  int delayMin = 40, delayMax = 80; // ms between two steps, picked anew each time; a step can have its own
   std::vector<MacroStep> steps;
   std::vector<MacroCondition> conditions; // all of them
 };

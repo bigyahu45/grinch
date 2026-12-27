@@ -75,18 +75,27 @@ int main() {
     const float x = lum(a), y = lum(b);
     return x > y ? x / y : y / x;
   };
+  Setting* base = mm.byId("options")->find("options-gui-client-hue");
+  for (int h = -20; h <= 360; h += h < 0 ? 20 : 15)
   for (int t = 0; t <= 100; t++) {
+    base->f = (float)h;
     tone->f = (float)t;
     client().applyThemeColor();
     const uint32_t bg = theme::tint(theme::INK);
     const float a = contrast(theme::text(), bg), b = contrast(theme::textDim(), bg), c = contrast(theme::textFaint(), bg);
-    if (a < 4.5f || b < 3.9f || c < 3.f) { std::printf("FAIL tone %d: contrast %.1f %.1f %.1f\n", t, a, b, c); ++failures; }
-    CHECK(theme::r(bg) == theme::g(bg) && theme::g(bg) == theme::b(bg)); // no color in the surfaces
+    if (a < 4.5f || b < 3.9f || c < 3.f) { std::printf("FAIL hue %d tone %d: contrast %.1f %.1f %.1f\n", h, t, a, b, c); ++failures; }
+    if (h < 0) CHECK(theme::r(bg) == theme::g(bg) && theme::g(bg) == theme::b(bg)); // plain grey until a color is picked
+    else if (t >= 7 && t < 95) { // a pastel, seen as a color from the default darkness on
+      const float hi = std::max({ theme::r(bg), theme::g(bg), theme::b(bg) }), lo = std::min({ theme::r(bg), theme::g(bg), theme::b(bg) });
+      CHECK(hi > lo && (hi - lo) / hi <= theme::kPastel + 0.05f);
+    }
+    CHECK(theme::accent() == red); // the accent is a color of its own
   }
   tone->f = 100.f;
   client().applyThemeColor();
   CHECK(theme::tint(theme::INK) == 0xFFFFFFFF && theme::text() == 0xFF141414);
   tone->f = theme::kDefaultTone;
+  base->f = theme::kNoColor;
   client().applyThemeColor();
 
   // whatever goes in, only pastels, greys, black and white come out, and a second time changes nothing
