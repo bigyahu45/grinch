@@ -523,6 +523,7 @@ static void selectProfile(const std::string& name) {
     client().notify("Load profiles from the title screen or a local world.");
     return;
   }
+  client().saveConfig(client().currentConfig); // changes of the last two seconds are not written yet
   for (auto& m : client().mm().modules)
     if (m->enabled.load()) m->setEnabled(false);
   if (client().loadConfig(name)) client().currentConfig = name;

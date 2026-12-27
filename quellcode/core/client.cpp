@@ -62,8 +62,8 @@ static nlohmann::json settingValueJson(const Setting& s) {
 static void applySettingValue(Setting& s, const nlohmann::json& v) {
   switch (s.type) {
     case SettingType::Bool: if (v.is_boolean()) s.b = v.get<bool>(); break;
-    case SettingType::Float: if (v.is_number()) s.f = v.get<float>(); break;
-    case SettingType::Enum: if (v.is_number()) s.i = v.get<int>(); break;
+    case SettingType::Float: if (v.is_number()) s.f = std::min(s.max, std::max(s.min, v.get<float>())); break;
+    case SettingType::Enum: if (v.is_number_integer() && v.get<int>() >= 0 && v.get<int>() < (int)s.options.size()) s.i = v.get<int>(); break;
     case SettingType::Key: if (v.is_number()) s.key = v.get<int>(); break;
     case SettingType::Color: if (v.is_number()) s.color = v.get<uint32_t>(); break;
     case SettingType::Str: if (v.is_string()) s.s = v.get<std::string>(); break;
@@ -400,7 +400,7 @@ bool Client::loadConfig(const std::string& name) {
   for (auto& [id, e] : j["modules"].items()) {
     Module* m = mm_.byId(id.c_str());
     if (!m) continue;
-    if (e.contains("bind") && e["bind"].is_number()) m->bindKey = e["bind"].get<int>();
+    m->bindKey = e.contains("bind") && e["bind"].is_number() ? e["bind"].get<int>() : 0; // none is not written
     m->favorite = e.contains("fav") && e["fav"].is_boolean() && e["fav"].get<bool>();
     bool placed = e.contains("hx") && e["hx"].is_number() && e.contains("hy") && e["hy"].is_number();
     m->hudX = placed ? e["hx"].get<float>() : -1.f;
