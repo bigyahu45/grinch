@@ -122,6 +122,7 @@ set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/GrinchClient.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/UpdateHelper.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/InjectHooks.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/Ambience.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/inject/InjectAgent.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/inject/GamePatcher.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchCameraUpdateHook.java"
@@ -138,6 +139,9 @@ set(GRINCH_FABRIC_JAVA
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchLoadingHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchPackHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchTextHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchFogHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchSkyHook.java"
+  "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchTimeHook.java"
   "${CMAKE_CURRENT_SOURCE_DIR}/java/grinch/fabric/mixin/GrinchClientCloseHook.java"
   "${ACTIVITY_JAVA}")
 

@@ -18,6 +18,19 @@ public final class InjectHooks {
         GrinchClient.cameraUpdated(KEPT.get());
     }
 
+    public static void fog() {
+        Ambience.fog(KEPT.get());
+    }
+
+    public static void sky() {
+        Ambience.sky(KEPT.get());
+    }
+
+    // stack order of a patched "return time": the time, then the level
+    public static long dayTime(long real, Object level) {
+        return Ambience.dayTime(level, real);
+    }
+
     public static void bucket(boolean emptied) {
         if (!emptied || !(KEPT.get() instanceof class_2338 p)) return;
         GrinchClient.bucketEmptied(p.method_10263(), p.method_10264(), p.method_10260());

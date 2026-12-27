@@ -3,6 +3,7 @@
 // tracked dives, randomized delay ranges per action, swap + swap-back around each
 // step, silent vs legit rotations, and trajectory simulation for pearl modules.
 #include "modules/port_helpers.h"
+#include "modules/heart_math.h"
 #include <cmath>
 #include <vector>
 
@@ -107,111 +108,167 @@ inline int maceSlot(const PlayerInfo& p, bool enchantedFirst) {
 // ============================================================ Auto Mace
 namespace {
 struct AutoMaceB : Behavior {
-  FallTracker fall_;
+  static constexpr float kSmash = 1.5f; // the game's own minimum for a smash attack
+  static constexpr uint64_t kHoldMs = 400; // renewed every tick: a dive that is called off gives the slot back
   Timer step_, back_;
   Swapper swap_;
-  int stage_ = 0; // 0 idle, 1 axe out (stun slam), 2 mace hit done, 3 slammed (until we land)
+  int stage_ = 0;         // 0 waiting, 1 axe out (stun slam), 4 shield done, 2 hit done, 3 done until the next fall
   bool expanded_ = false;
-  bool axeHit_ = false; // stage 1 axe swing landed (a pending mace switch must not repeat it)
-  void onEnable(Module&) override { stage_ = 0; expanded_ = false; }
-  void onDisable(Module& m) override {
+  bool elytraOff_ = false; // one click per flight: a second one would put it back on
+  float roll_ = -1.f;      // one stun slam roll per fall
+  uint64_t seenAttack_ = 0;
+
+  void onEnable(Module&) override { reset(); }
+  void onDisable(Module&) override {
     Game* g = client().game();
-    if (expanded_ && g) g->setReach(3.f);
-    expanded_ = false;
-    (void)m;
+    if (!g) return;
+    normalReach(*g);
+    if (stage_ != 3) swap_.back(*g, client().snap().self);
+    reset();
   }
+  void reset() { stage_ = 0; elytraOff_ = false; roll_ = -1.f; swap_.prevSlot = -1; }
+  void normalReach(Game& g) {
+    if (expanded_) g.setReach(3.f);
+    expanded_ = false;
+  }
+
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    float fall = fall_.update(s.self);
-    const EntityInfo* t = playerTarget(s, 12.f);
-    bool inRange = t && horizDist(s.self.pos, t->pos) <= m.fval("auto-mace-horizontal-target-dist");
-    if (s.self.onGround) { // landed: reset sequence
-      if (stage_ != 0) { swap_.back(g, s.self); stage_ = 0; }
-      if (expanded_) { g.setReach(3.f); expanded_ = false; }
+    const PlayerInfo& me = s.self;
+    if (me.onGround || me.inWater) { // the dive is over, hit or not
+      normalReach(g);
+      if (stage_ != 3) swap_.back(g, me);
+      reset();
+      return;
     }
-    // one slam per fall: after the hit only the swap back remains, never a new
-    // swap -> hit -> swap cycle every tick while still airborne
+    const float minFall = std::max(kSmash, m.fval("auto-mace-min-fall-distance"));
+    const float fall = me.fallDistance; // what the smash damage is made of
     if (stage_ == 2) {
-      if (!m.bval("auto-mace-swap-back")) { stage_ = 3; return; }
-      if (back_.elapsed((uint64_t)m.fval("auto-mace-swap-back-delay"))) { swap_.back(g, s.self); stage_ = 3; }
-      return;
+      if (!back_.elapsed((uint64_t)m.fval("auto-mace-swap-back-delay"))) return;
+      swap_.back(g, me);
+      stage_ = 3;
     }
-    if (stage_ == 3) return;
-    if (!inRange || fall < m.fval("auto-mace-min-fall-distance")) return;
+    if (stage_ == 3) { // a hit ends the fall. Thrown up again (Wind Burst): the next fall counts anew
+      if (fall >= kSmash) return;
+      stage_ = 0; roll_ = -1.f;
+    }
+    if (invq::originalSlot() < 0) swap_.prevSlot = -1; // the hold ran out, the slot is back
+    if (me.velocity.y >= 0.f) return;
+    const int mace = bestMace(m, s, nullptr, fall);
+    if (mace < 0) return;
+    const EntityInfo* t = below(s, m.fval("auto-mace-horizontal-target-dist"));
+    if (!t) return;
+    const float gap = std::max(0.f, eyeToBox(s, *t) - reach(m));
+    const float ticks = gap / std::max(0.1f, -me.velocity.y);
 
-    if (stage_ == 0) {
-      if (m.bval("auto-mace-takeoff-elytra")) g.clickSlot(6, 0, "QUICK_MOVE"); // chest slot: elytra off
-      bool stun = m.bval("auto-mace-stun-slam") && fall >= m.fval("auto-mace-stun-min-fall");
-      if (stun && m.enumVal("auto-mace-stun-slam-mode") == "Hold Key" && !m.kval("auto-mace-stun-slam-bind"))
-        stun = false;
-      if (stun && m.enumVal("auto-mace-stun-slam-mode") == "Chance") {
-        float ch = m.fval("auto-mace-chance");
-        if (m.bval("auto-mace-scale-with-fall"))
-          ch = std::min(100.f, ch * (0.5f + fall / 20.f));
-        if (rng().next01() * 100.f > ch) stun = false;
-      } else if (stun && m.enumVal("auto-mace-stun-slam-mode") == "Hold Key") {
-        stun = client().keyDown(m.kval("auto-mace-stun-slam-bind"));
-      }
-      if (stun && t) {
-        if (!swap_.swapTo(g, s.self, "_axe", 3600000) && !holdingLike(s.self, "_axe")) return; // held through the stun window
-        stage_ = 1; axeHit_ = false;
-        step_.reset();
-        return;
-      }
-      if (!doMaceHit(m, g, s, t)) return; // swap pending: retry next tick
-      return;
+    if (m.bval("auto-mace-takeoff-elytra") && !elytraOff_ && isId(me.gear.armor[1], "elytra") && gap < 12.f) {
+      g.clickSlot(6, 0, "QUICK_MOVE"); // chest slot
+      elytraOff_ = true;
     }
-    if (stage_ == 1) { // stun slam: axe held for the visibility window, then hit
-      if (!step_.elapsed((uint64_t)(m.fval("auto-mace-axe-hold-delay") * 50.f))) return;
-      if (t && !axeHit_) {
-        if (!atk::mayAttack()) return; // shared swing gate: retry next tick
-        if (!strike(m, g, s, *t)) return; // not aimed at / not in reach yet
-        axeHit_ = true;
+    if (fall < minFall) return;
+
+    // Item in hand shortly before the hit, not for the whole dive.
+    const bool trigger = m.bval("auto-mace-trigger");
+    const bool stun = stage_ == 1 || wantsStun(m, s, *t, fall);
+    const float axeTicks = stun ? m.fval("auto-mace-axe-hold-delay") : 0.f;
+    if (ticks > (trigger ? 3.f : 8.f) + axeTicks) return;
+
+    if (stun) {
+      if (!swap_.swapTo(g, me, "_axe", kHoldMs)) return; // switch pending
+      if (stage_ == 0) { stage_ = 1; step_.reset(); }
+      if (atk::shieldUp(*t)) {
+        if (!step_.elapsed((uint64_t)(axeTicks * 50.f)) || !atk::mayAttack(50) || !strike(m, g, s, *t)) return;
+        atk::claimShield(t->handle);
       }
-      if (!doMaceHit(m, g, s, t)) return; // swap pending: retry next tick
-      return;
+      stage_ = 4; // shield down (or lowered by itself): mace, in the same tick if it can be
+      seenAttack_ = combat().attackAtMs;
+    }
+    const int slot = bestMace(m, s, t, fall + gap);
+    if (swap_.prevSlot < 0) { // the mace comes out now
+      swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : me.hotbarIndex;
+      seenAttack_ = combat().attackAtMs;
+    }
+    if (!invq::hold(g, me, slot, kHoldMs, this)) return;
+    if (m.bval("auto-mace-expand-hitbox")) {
+      g.setReach(3.f + m.fval("auto-mace-hitbox-expansion"));
+      expanded_ = true;
+    }
+    if (trigger ? !atk::mayAttack(50) || !strike(m, g, s, *t) : combat().attackAtMs == seenAttack_) return;
+    normalReach(g);
+    if (m.bval("auto-mace-swap-back")) {
+      invq::hold(g, me, slot, (uint64_t)m.fval("auto-mace-swap-back-delay") + kHoldMs, this);
+      stage_ = 2;
+      back_.reset();
+    } else {
+      swap_.keep();
+      stage_ = 3;
     }
   }
-  // hit t only when it can really be hit: under the crosshair, or (Silent Aim)
-  // aimed at for the attack inside Max Yaw -- and inside reach. The camera is
-  // put back right after a silent hit.
+
+  float reach(Module& m) const {
+    return reachLimit() + (m.bval("auto-mace-expand-hitbox") ? m.fval("auto-mace-hitbox-expansion") : 0.f);
+  }
+  // As the game measures it: from the eye to the nearest point of the hitbox.
+  static float eyeToBox(const GameSnapshot& s, const EntityInfo& t) {
+    const Box3 b = entBox(t, 0.f);
+    const Vec3 e = s.self.eye;
+    return e.distTo(Vec3(std::clamp(e.x, b.mn.x, b.mx.x), std::clamp(e.y, b.mn.y, b.mx.y), std::clamp(e.z, b.mn.z, b.mx.z)));
+  }
+  // The one we are falling onto: the shared combat target if it is under us, else the closest one sideways.
+  static const EntityInfo* below(const GameSnapshot& s, float maxSide) {
+    const EntityInfo* shared = tgt::primary(s);
+    const EntityInfo* best = nullptr;
+    float side = maxSide;
+    for (const EntityInfo* e : allOf(s, EntKind::Player, 64.f)) {
+      const float d = horizDist(s.self.pos, e->pos);
+      if (d > maxSide || e->pos.y > s.self.eye.y) continue;
+      if (shared && e->handle == shared->handle) return e;
+      if (d <= side) { side = d; best = e; }
+    }
+    return best;
+  }
+  // Breach Check: the mace that hurts this target most from this height. Off: the first one.
+  static int bestMace(Module& m, const GameSnapshot& s, const EntityInfo* t, float fall) {
+    int best = -1;
+    float most = -1.f;
+    for (int i = 0; i < 9; i++) {
+      const ItemStackInfo& it = s.self.hotbar[i];
+      if (it.empty || !isId(it.itemName, "mace")) continue;
+      if (!t || !m.bval("auto-mace-breach-check")) return i;
+      const float d = hearts::maceDamage(fall, it.density, it.breach, t->armor, t->toughness);
+      if (d > most) { most = d; best = i; }
+    }
+    return best;
+  }
+  // The axe is only worth a swing against a raised shield.
+  bool wantsStun(Module& m, const GameSnapshot& s, const EntityInfo& t, float fall) {
+    if (stage_ == 4 || !m.bval("auto-mace-stun-slam") || fall < m.fval("auto-mace-stun-min-fall")) return false;
+    if (!atk::shieldUp(t) || atk::shieldClaimed(t.handle) || hotbarFind(s.self, "_axe") < 0) return false;
+    if (m.enumVal("auto-mace-stun-slam-mode") == "Hold Key") {
+      const int key = m.kval("auto-mace-stun-slam-bind");
+      return key && client().keyDown(key);
+    }
+    if (roll_ < 0.f) roll_ = rng().next01() * 100.f;
+    float chance = m.fval("auto-mace-chance");
+    if (m.bval("auto-mace-scale-with-fall")) chance *= 0.5f + fall / 20.f;
+    return roll_ < chance || chance >= 100.f;
+  }
+  // Hit t only when it can really be hit: under the crosshair, or (Silent Aim) inside Max Yaw, and in
+  // reach. The camera is put back right after a silent hit.
   bool strike(Module& m, Game& g, const GameSnapshot& s, const EntityInfo& t) {
-    if (distTo(s, t) > reachLimit() + 0.3f + (expanded_ ? m.fval("auto-mace-hitbox-expansion") : 0.f)) return false;
-    bool looking = g.crosshairEntity() == t.handle;
-    bool silent = false;
+    if (eyeToBox(s, t) > reach(m)) return false;
     float yaw = 0, pitch = 0;
-    if (!looking) {
+    const bool silent = g.crosshairEntity() != t.handle;
+    if (silent) {
       if (!m.bval("auto-mace-silent-aim")) return false;
       anglesTo(s.self.eye, aimPoint(s, t, true), yaw, pitch);
       if (std::abs(wrapDegrees(yaw - s.self.yaw)) > m.fval("auto-mace-max-yaw")) return false;
-      silent = true;
+      rot::snap(yaw, pitch);
     }
-    if (silent) rot::snap(yaw, pitch);
     g.attack(t.handle);
     registerAttack(t.handle);
     if (silent) rot::snap(s.self.yaw, s.self.pitch);
-    return true;
-  }
-  bool doMaceHit(Module& m, Game& g, const GameSnapshot& s, const EntityInfo* t) {
-    int slot = maceSlot(s.self, m.bval("auto-mace-breach-check"));
-    if (slot < 0 && !holdingLike(s.self, "mace")) return false;
-    if (slot >= 0) {
-      if (swap_.prevSlot < 0) swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      if (!invq::hold(g, s.self, slot, 3600000, this)) return false; // switch pending: retry next tick
-    }
-    if (t) {
-      if (m.bval("auto-mace-expand-hitbox")) {
-        g.setReach(3.f + m.fval("auto-mace-hitbox-expansion"));
-        expanded_ = true;
-      }
-      if (m.bval("auto-mace-trigger")) {
-        if (!atk::mayAttack(50)) return false; // shared swing gate: retry next tick
-        if (!strike(m, g, s, *t)) return false; // mace stays in hand; hits once you face them
-      }
-    }
-    stage_ = 2;
-    back_.reset();
     return true;
   }
 };

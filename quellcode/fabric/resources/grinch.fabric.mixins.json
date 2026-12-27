@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": ["GrinchFlipFrameHook", "GrinchClientCloseHook", "GrinchCameraUpdateHook", "GrinchEntityHook", "GrinchBucketHook", "GrinchChatHook",
     "GrinchHurtCamHook", "GrinchFireHook", "GrinchParticleHook", "GrinchScreenHook", "GrinchHudHook", "GrinchItemHook",
-    "GrinchLoadingHook", "GrinchPackHook", "GrinchTextHook"],
+    "GrinchLoadingHook", "GrinchPackHook", "GrinchTextHook",
+    "GrinchFogHook", "GrinchSkyHook", "GrinchTimeHook"],
   "injectors": {
     "defaultRequire": 1
   }

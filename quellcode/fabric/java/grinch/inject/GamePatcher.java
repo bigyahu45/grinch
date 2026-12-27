@@ -22,7 +22,7 @@ import org.objectweb.asm.Opcodes;
  * which is all the JVM allows for a loaded class.
  */
 final class GamePatcher implements ClassFileTransformer, Opcodes {
-    private static final String CLIENT = "grinch/fabric/GrinchClient", HOOKS = "grinch/fabric/InjectHooks";
+    private static final String CLIENT = "grinch/fabric/GrinchClient", HOOKS = "grinch/fabric/InjectHooks", AMBIENCE = "grinch/fabric/Ambience";
 
     interface Code { void emit(MethodVisitor mv); }
 
@@ -62,6 +62,15 @@ final class GamePatcher implements ClassFileTransformer, Opcodes {
         off("title", 64, "net/minecraft/class_329", "method_55801(Lnet/minecraft/class_332;Lnet/minecraft/class_9779;)V", RETURN, 0),
         off("hotbar-text", 128, "net/minecraft/class_329", "method_1749(Lnet/minecraft/class_332;)V", RETURN, 0),
         off("item-bounce", 256, "net/minecraft/class_1799", "method_7965()I", IRETURN, 0),
+        new Hook("fog", "net/minecraft/class_11398", "method_42591(Lnet/minecraft/class_7285;Lnet/minecraft/class_4184;Lnet/minecraft/class_638;FLnet/minecraft/class_9779;)V", false, mv -> keep(mv, 1)),
+        new Hook("fog", "net/minecraft/class_11398", "method_42591(Lnet/minecraft/class_7285;Lnet/minecraft/class_4184;Lnet/minecraft/class_638;FLnet/minecraft/class_9779;)V", true, mv -> call(mv, HOOKS, "fog", "()V")),
+        new Hook("fog-color", "net/minecraft/class_11398", "method_71654(Lnet/minecraft/class_638;Lnet/minecraft/class_4184;IF)I", true, mv -> call(mv, AMBIENCE, "fogColor", "(I)I")),
+        new Hook("sky", "net/minecraft/class_9975", "method_74926(Lnet/minecraft/class_638;FLnet/minecraft/class_4184;Lnet/minecraft/class_12076;)V", false, mv -> keep(mv, 4)),
+        new Hook("sky", "net/minecraft/class_9975", "method_74926(Lnet/minecraft/class_638;FLnet/minecraft/class_4184;Lnet/minecraft/class_12076;)V", true, mv -> call(mv, HOOKS, "sky", "()V")),
+        new Hook("day-time", "net/minecraft/class_1937", "method_8532()J", true, mv -> {
+            mv.visitVarInsn(ALOAD, 0); // "this" of a method without branches is still there at its return
+            call(mv, HOOKS, "dayTime", "(JLjava/lang/Object;)J");
+        }),
         new Hook("resource-pack", "net/minecraft/class_8673", "method_52784(Lnet/minecraft/class_2720;)V", false, mv -> {
             mv.visitVarInsn(ALOAD, 0);
             mv.visitVarInsn(ALOAD, 1);

@@ -79,6 +79,7 @@ struct ItemStackInfo {
   float damage = 0;        // durability damage
   bool enchanted = false;
   bool empty = true;
+  int density = 0, breach = 0; // maces only
 };
 
 struct PlayerInfo {

@@ -175,6 +175,11 @@ inline float maceBonus(float fallen, int density) {
   return smash + (density > 0 ? 0.5f * density * fallen : 0.f);
 }
 
+// What a mace hit takes from someone in this armor: Density pays off on long falls, Breach against armor.
+inline float maceDamage(float fallen, int density, int breach, float armor, float toughness) {
+  return afterArmor(weaponDamage("mace") + maceBonus(fallen, density), armor, toughness, breach);
+}
+
 // Player.attack: charge scales base by 0.2 + 0.8c^2 and the enchant bonus by c; a crit is x1.5 on base.
 inline float meleeRaw(const std::string& weapon, const GearInfo& attacker, float charge, bool crit, float fallen) {
   charge = std::clamp(charge, 0.f, 1.f);

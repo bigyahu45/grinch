@@ -97,50 +97,9 @@ struct OreScanner {
 
 // ==================================================================== Ambience
 namespace {
-struct AmbienceB : Behavior {
-  // The vanilla fog ramp is a render-distance shader; the overlay equivalent is a
-  // screen-edge vignette whose depth follows Start/End. Custom Time likewise
-  // only repaints the sky (render layer).
-  void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !s.inGame) return;
-    float W = (float)s.windowW, H = (float)s.windowH;
-
-    if (m.bval("ambience-fog")) {
-      // vignette depth: fog "end" 200 = almost none, 0 = full screen
-      float frac = 1.f - m.fval("ambience-end") / 200.f;
-      if (frac < 0.05f) frac = 0.05f;
-      if (frac > 0.45f) frac = 0.45f;
-      uint32_t col = m.cval("ambience-color");
-      int strips = 24;
-      float maxT = H * frac;
-      for (int i = 0; i < strips; i++) {
-        float t = (float)i / (float)strips;      // 0 at the edge
-        float a = 0.55f * (1.f - t) * (1.f - t);  // quadratic falloff
-        float th = maxT / (float)strips;
-        float y = t * maxT;
-        dl.rectFilled(Vec2(0.f, y), Vec2(W, y + th + 1.f), withAlpha(col, a), 0.f);
-        dl.rectFilled(Vec2(0.f, H - y - th - 1.f), Vec2(W, H - y), withAlpha(col, a), 0.f);
-        dl.rectFilled(Vec2(y, 0.f), Vec2(y + th + 1.f, H), withAlpha(col, a), 0.f);
-        dl.rectFilled(Vec2(W - y - th - 1.f, 0.f), Vec2(W - y, H), withAlpha(col, a), 0.f);
-      }
-    }
-    if (m.bval("ambience-cover-horizon-band") && m.bval("ambience-fog")) {
-      // the bright strip where sky meets fog: paint over it with the fog color
-      float bandTop = H * 0.42f, bandH = H * 0.10f;
-      uint32_t col = m.cval("ambience-color");
-      dl.rectFilled(Vec2(0.f, bandTop), Vec2(W, bandTop + bandH), withAlpha(col, 0.35f), 0.f);
-      dl.rectFilled(Vec2(0.f, bandTop - bandH * 0.4f), Vec2(W, bandTop), withAlpha(col, 0.15f), 0.f);
-    }
-    if (m.bval("ambience-sky")) {
-      uint32_t col = m.cval("ambience-sky-color");
-      float skyH = H * 0.35f;
-      for (int i = 0; i < 3; i++) { // fade the dome into the world
-        float a = 0.4f - 0.12f * (float)i;
-        dl.rectFilled(Vec2(0.f, skyH * (float)i / 3.f), Vec2(W, skyH * (float)(i + 1) / 3.f), withAlpha(col, a), 0.f);
-      }
-    }
-  }
-};
+// Nothing is painted over the picture: Client::ambience() hands the values to the game's own fog,
+// sky and time of day (GrinchClient.ambientFog and the hooks next to it).
+struct AmbienceB : Behavior {};
 REGISTER_BEHAVIOR(AmbienceB, "ambience");
 } // namespace
 

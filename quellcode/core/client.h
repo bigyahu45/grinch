@@ -17,6 +17,7 @@
 #include "core/theme.h"
 #include "core/keys.h"
 #include "core/util.h"
+#include <array>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -94,6 +95,10 @@ public:
   enum RenderFlag { NoHurtCam = 1, NoFire = 2, NoParticles = 4, NoBackgroundTint = 8, ShortLoading = 16,
                     NoScoreboard = 32, NoTitle = 64, NoHotbarText = 128, NoItemBounce = 256, NoServerPack = 512 };
   int renderFlags();
+  // Ambience: what the game's own fog, sky and time of day are replaced with. Order as in
+  // GrinchClient.ambience: parts (Fog = 1, Sky = 2, Time = 4, Horizon = 8), fog start and end in
+  // blocks, fog color, sky color, time in ticks.
+  std::array<int, 6> ambience();
   // names the game must draw differently: {real, shown} (Streamer Mode, Name Hider)
   std::vector<std::pair<std::string, std::string>> aliases;
   std::string masked(std::string text) const;

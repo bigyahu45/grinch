@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.21-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.21-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.22-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.22-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
-  - `grinch-0.21-windows.exe` – lädt Grinch in ein laufendes Minecraft
+  - `grinch-0.22-windows.exe` – lädt Grinch in ein laufendes Minecraft
 
-**Neueste Version: 0.21**
+**Neueste Version: 0.22**
 
-Diagnose: Die Mod schreibt `[Grinch 0.21] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.22] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -76,6 +76,15 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Unter Settings → Appearance gibt es zwei Balken: einen für die Farbe (nur Pastelltöne) und einen von Schwarz bis Weiß. Die Schrift passt sich an und bleibt auf jeder Stufe lesbar.
 - Alles, was Grinch zeichnet, ist pastellig, auch ESP-Farben und alte Profile. Gespeicherte Farben werden dabei nicht überschrieben. Der Farbwähler der Module hat ebenfalls Balken: Farbe, Schwarz bis Weiß, Deckkraft.
 - Grinch.exe übernimmt die Farben aus dem Menü.
+
+0.22: Ladeanimation, Ambience und Auto Mace überarbeitet.
+
+- Grinch.exe zeigt beim Laden eine Animation. Der Balken läuft durch, bis Java geantwortet hat, und füllt sich erst, wenn Grinch wirklich geladen ist. Sind Animationen in Windows abgeschaltet, steht er still.
+- Ambience ist neu: Nebel, Himmel und Tageszeit werden im Spiel selbst geändert statt als Farbflächen über das Bild gelegt. Start, Custom Time und Time wirken jetzt. Himmel und Wolken laufen in den Nebel aus, alles blendet weich ein und aus. Wasser, Lava und die echte Zeit der Welt bleiben unberührt.
+- Auto Mace nimmt den Streitkolben erst kurz vor dem Treffer in die Hand und misst die Reichweite bis zur Hitbox statt bis zu den Füßen. „Best Mace“ (früher Breach Check) rechnet aus, ob Breach oder Density mehr Schaden macht. Stun Slam schlägt nur noch auf erhobene Schilde. Die Elytra wird nur einmal abgelegt, und abgebrochene Stürze geben den Slot zurück.
+- Neue Standardwerte bei Auto Mace: ab 3 Blöcken Fall (vorher 10), Best Mace und Swap Back an. Unveränderte Profile werden einmal umgestellt, eigene Werte bleiben.
+
+![Ambience](bilder/ambience.png)
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)

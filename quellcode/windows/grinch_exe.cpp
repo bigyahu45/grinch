@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <dwmapi.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <memory>
@@ -20,6 +21,8 @@ constexpr int kList = 101, kLoad = 102, // not 1 and 2: those are IDOK and IDCAN
               kWidth = 420, kHeight = 336, kPad = 20, kHead = 46, kRow = 48;
 
 struct Result { DWORD pid; bool ok; std::wstring text; };
+constexpr int kBlocks = 27, kFrame = 2; // loading bar; timer id
+constexpr ULONGLONG kLeast = 700, kFill = 350; // ms: long enough to be seen, then the bar fills up
 struct App {
   HWND window, list, button;
   HFONT title, strong, text, small;
@@ -28,6 +31,9 @@ struct App {
   std::set<DWORD> loaded;
   std::wstring status;
   bool failed = false, busy = false, closing = false, hot = false;
+  bool still = false;                 // Windows: "show animations" is off
+  ULONGLONG started = 0, landed = 0;  // loading animation: begin, and when Java had answered
+  std::unique_ptr<Result> result;     // shown once the bar is full
 } app;
 
 int px(int v) { return MulDiv(v, app.dpi, 96); }
@@ -145,7 +151,13 @@ void load() {
   int i = selected();
   if (i < 0 || app.busy || app.loaded.count(app.games[i].pid)) return;
   app.busy = true;
-  setStatus(L"");
+  BOOL moves = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+  app.still = !moves;
+  app.started = GetTickCount64();
+  app.landed = 0;
+  SetTimer(app.window, kFrame, 16, nullptr);
+  setStatus(L"Grinch wird in dein Minecraft geladen \x2026");
   updateButton();
   std::thread([g = app.games[i], window = app.window] {
     auto* r = new Result{ g.pid, true, L"" };
@@ -203,7 +215,37 @@ void drawRow(const DRAWITEMSTRUCT& d) {
   SelectObject(dc, oldFont); SelectObject(dc, oldBmp);
   DeleteObject(bmp); DeleteDC(dc);
 }
+// How long the bar takes is up to Java, so it shows work, not percent: a run of blocks passes through,
+// and only when Grinch is really in, the bar fills up.
+float blockLight(int i, ULONGLONG now) {
+  const float at = app.landed ? (float)(now - app.landed) / kFill * kBlocks : -1.f;
+  if (at > i) return 1.f;
+  if (app.still) return 0.45f;
+  const float span = kBlocks + 10.f, head = std::fmod((now - app.started) / 1100.f, 1.f) * span;
+  const float behind = head - i;
+  return behind < 0.f || behind > 10.f ? 0.f : 1.f - behind / 10.f;
+}
+void drawBar(HDC dc, RECT r) {
+  box(dc, r, theme::tint(theme::RAIL), lineColor());
+  InflateRect(&r, -px(5), -px(5));
+  const ULONGLONG now = GetTickCount64();
+  const int gap = px(3), w = r.right - r.left + gap;
+  for (int i = 0; i < kBlocks; i++)
+    fill(dc, { r.left + w * i / kBlocks, r.top, r.left + w * (i + 1) / kBlocks - gap, r.bottom },
+         theme::mix(theme::mix(theme::tint(theme::RAIL), theme::text(), 0.10f), theme::accent(), blockLight(i, now)));
+}
 void drawButton(const DRAWITEMSTRUCT& d) {
+  if (app.busy) { // buffered: it is drawn 60 times a second
+    const RECT r{ 0, 0, d.rcItem.right - d.rcItem.left, d.rcItem.bottom - d.rcItem.top };
+    HDC dc = CreateCompatibleDC(d.hDC);
+    HBITMAP bmp = CreateCompatibleBitmap(d.hDC, r.right, r.bottom);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    drawBar(dc, r);
+    BitBlt(d.hDC, d.rcItem.left, d.rcItem.top, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, old);
+    DeleteObject(bmp); DeleteDC(dc);
+    return;
+  }
   bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
   const uint32_t back = off ? theme::tint(theme::RAIL) : down ? theme::mix(theme::accent(), 0xFF000000, 0.15f) : app.hot ? theme::mix(theme::accent(), 0xFFFFFFFF, 0.35f) : theme::accent();
   box(d.hDC, d.rcItem, back, off || !focus ? lineColor() : theme::text(), focus && !off ? 2 : 1);
@@ -242,6 +284,23 @@ void layout() {
   InvalidateRect(app.window, nullptr, FALSE);
 }
 
+void finished() {
+  KillTimer(app.window, kFrame);
+  std::unique_ptr<Result> r = std::move(app.result);
+  app.busy = false;
+  if (r->ok) app.loaded.insert(r->pid);
+  setStatus(r->ok ? L"Fertig. Dr\x00FC" L"ck in einer Welt Rechte Shift, dann \x00F6" L"ffnet sich das Men\x00FC. Dieses Fenster kannst du schlie\x00DF" L"en." + r->text : r->text, !r->ok);
+  InvalidateRect(app.list, nullptr, FALSE);
+  updateButton();
+}
+void nextFrame() {
+  const ULONGLONG now = GetTickCount64();
+  if (app.result && !app.result->ok) return finished(); // an error does not wait for the animation
+  if (app.result && !app.landed && now - app.started >= kLeast) app.landed = now;
+  if (app.landed && now - app.landed >= kFill + 120) return finished();
+  if (!app.still || app.landed) InvalidateRect(app.button, nullptr, FALSE);
+}
+
 LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
   switch (m) {
     case WM_CREATE: {
@@ -255,7 +314,7 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       SetTimer(w, 1, 1000, nullptr);
       return 0;
     }
-    case WM_TIMER: refresh(); return 0;
+    case WM_TIMER: if (wp == kFrame) { if (app.busy) nextFrame(); } else refresh(); return 0;
     case WM_COMMAND:
       if (LOWORD(wp) == kList && HIWORD(wp) == LBN_SELCHANGE) selectionChanged();
       else if (LOWORD(wp) == kList && HIWORD(wp) == LBN_DBLCLK) PostMessageW(w, WM_LOAD, 0, 0);
@@ -265,13 +324,8 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case DM_GETDEFID: return MAKELRESULT(kLoad, DC_HASDEFID); // Enter
     case WM_LOAD: load(); return 0;
     case WM_LOADED: {
-      std::unique_ptr<Result> r(reinterpret_cast<Result*>(lp));
-      app.busy = false;
-      if (app.closing) { DestroyWindow(w); return 0; }
-      if (r->ok) app.loaded.insert(r->pid);
-      setStatus(r->ok ? L"Fertig. Dr\x00FC" L"ck in einer Welt Rechte Shift, dann \x00F6" L"ffnet sich das Men\x00FC. Dieses Fenster kannst du schlie\x00DF" L"en." + r->text : r->text, !r->ok);
-      InvalidateRect(app.list, nullptr, FALSE);
-      updateButton();
+      app.result.reset(reinterpret_cast<Result*>(lp));
+      if (app.closing) DestroyWindow(w); // otherwise nextFrame shows it
       return 0;
     }
     case WM_MEASUREITEM: reinterpret_cast<MEASUREITEMSTRUCT*>(lp)->itemHeight = px(kRow); return TRUE;

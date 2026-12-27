@@ -94,6 +94,13 @@ extern "C" JNIEXPORT jint JNICALL Java_grinch_fabric_GrinchClient_nativeRenderFl
   return grinch::internal::acceptsInput() ? grinch::client().renderFlags() : 0;
 }
 
+extern "C" JNIEXPORT void JNICALL Java_grinch_fabric_GrinchClient_nativeAmbience(JNIEnv* env, jclass, jintArray out) {
+  std::array<int, 6> a{};
+  if (grinch::internal::acceptsInput()) a = grinch::client().ambience();
+  static_assert(sizeof(jint) == sizeof(int));
+  env->SetIntArrayRegion(out, 0, (jsize)a.size(), reinterpret_cast<const jint*>(a.data()));
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL Java_grinch_fabric_GrinchClient_nativeAliases(JNIEnv* env, jclass) {
   static jobjectArray last = nullptr; // rebuilt only when the list changed
   static std::vector<std::pair<std::string, std::string>> shown;

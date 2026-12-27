@@ -117,9 +117,12 @@ public final class GrinchClient implements ClientModInitializer {
 
     private static void afterFrame(int status) {
         drainUpdaterLog();
-        if (status != 1) { renderFlags = 0; aliases = null; return; }
+        if (status != 1) { renderFlags = 0; aliases = null; Ambience.off(); return; }
         renderFlags = nativeRenderFlags();
         aliases = nativeAliases();
+        int[] now = new int[6];
+        nativeAmbience(now);
+        Ambience.update(now);
         String toast = Updater.pollToast();
         if (toast != null) nativeNotify(toast);
     }
@@ -218,6 +221,7 @@ public final class GrinchClient implements ClientModInitializer {
         ready = false;
         renderFlags = 0;
         aliases = null;
+        Ambience.off();
         try {
             nativeStop();
         } catch (LinkageError | RuntimeException e) {
@@ -306,5 +310,6 @@ public final class GrinchClient implements ClientModInitializer {
     private static native boolean nativeHideChat(boolean focused);
     private static native int nativeRenderFlags();
     private static native String[] nativeAliases();
+    private static native void nativeAmbience(int[] out);
     private static native void nativeStop();
 }

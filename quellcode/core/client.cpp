@@ -165,6 +165,23 @@ int Client::renderFlags() {
   return f;
 }
 
+std::array<int, 6> Client::ambience() {
+  std::array<int, 6> a{};
+  if (inGame() && !worldModulesAvailable_) return a;
+  std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
+  const Module* m = mm_.byId("ambience");
+  if (!m || !m->enabled.load()) return a;
+  const bool fog = m->bval("ambience-fog");
+  a[0] = (fog ? 1 : 0) | (m->bval("ambience-sky") ? 2 : 0) | (m->bval("ambience-custom-time") ? 4 : 0) |
+         (fog && m->bval("ambience-cover-horizon-band") ? 8 : 0);
+  a[2] = std::max(4, (int)m->fval("ambience-end"));
+  a[1] = std::min((int)m->fval("ambience-start"), a[2] - 1); // never a hard wall
+  a[3] = (int)m->cval("ambience-color");
+  a[4] = (int)m->cval("ambience-sky-color");
+  a[5] = (int)m->fval("ambience-time") % 24000;
+  return a;
+}
+
 // Whole names only: "Bob" stays untouched inside "Bobby". Same rule as GrinchClient.mask.
 std::string Client::masked(std::string text) const {
   auto part = [](char c) { return c == '_' || std::isalnum((unsigned char)c); };
@@ -334,7 +351,7 @@ void Client::scheduleSave() {
 void Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
-  j["ui"] = 4;
+  j["ui"] = 5;
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   nlohmann::json jm = nlohmann::json::object();
   for (auto& m : mm_.modules) {
@@ -408,6 +425,16 @@ bool Client::loadConfig(const std::string& name) {
   if (j.contains("ui") && j["ui"].is_number() && j["ui"].get<int>() < 4)
     if (Module* o = mm_.byId("options"))
       if (Setting* hue = o->find("options-gui-hue"); hue && hue->f == 87.f) hue->f = theme::kDefaultHue;
+  // 0.22: Auto Mace waited for a 10 block fall and kept the mace out. Only untouched settings move.
+  if (!j.contains("ui") || !j["ui"].is_number() || j["ui"].get<int>() < 5)
+    if (Module* m = mm_.byId("auto-mace")) {
+      Setting *fall = m->find("auto-mace-min-fall-distance"), *best = m->find("auto-mace-breach-check"), *back = m->find("auto-mace-swap-back");
+      if (fall && best && back && fall->f == 10.f && !best->b && !back->b) { fall->f = 3.f; best->b = back->b = true; }
+    }
+  // 0.22: a softer default fog than plain white
+  if (!j.contains("ui") || !j["ui"].is_number() || j["ui"].get<int>() < 5)
+    if (Module* m = mm_.byId("ambience"))
+      if (Setting* c = m->find("ambience-color"); c && c->color == 0xFFFFFFFFu) c->color = 0xFFD3E2F2u;
   // profiles from before the redesign: move untouched defaults to the new look
   if (!j.contains("ui"))
     if (Module* o = mm_.byId("options")) {

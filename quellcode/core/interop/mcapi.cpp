@@ -808,6 +808,11 @@ static ItemStackInfo readStack(jobject stack) {
   r.damage = (float)callInt(stack, M_Is_getDamageValue); // ()I descriptor: read as int
   r.enchanted = callBool(stack, M_Is_isEnchanted);
   r.itemName = itemStackName(stack);
+  if (r.enchanted && isId(r.itemName, "mace")) {
+    GearInfo g;
+    readEnchants(stack, g);
+    r.density = g.density; r.breach = g.breach;
+  }
   jobject hover = callObj(stack, M_Is_getHoverName);
   if (hover) {
     jstring s = (jstring)e->CallObjectMethod(hover, M_Cmp_getString, (jint)256); // getString(int maxLength)
@@ -1016,7 +1021,7 @@ void buildSnapshot(GameSnapshot& snap) {
     if (conn) e->DeleteLocalRef(conn);
   }
   readBlastInputs(pl, snap.self.toughness, snap.self.resistance, snap.self.blastEpf);
-  if (wantHeartInputs()) readGear(pl, snap.self.gear);
+  if (wantHeartInputs() || client().mm().isModuleEnabled("auto-mace")) readGear(pl, snap.self.gear);
   if (jobject dif = e->CallObjectMethod(lv, M_Lac_getDifficulty)) { // explosion damage scales with it
     snap.difficulty = e->CallIntMethod(dif, M_Dif_getId);
     e->DeleteLocalRef(dif);

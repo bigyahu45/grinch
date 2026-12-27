@@ -7,12 +7,12 @@
 namespace grinch {
 
 void register_port_modules(ModuleManager& mm) {
-  mm.add(Module("ambience", "Ambience", "Changes the ambience of the game", Category::Visual, Behavior::create("ambience"), {
-  Setting::Bool("ambience-fog", "Fog", true, "Overrides vanilla fog with custom distances and color."),
+  mm.add(Module("ambience", "Ambience", "Your own fog, sky and time of day. Only you see it", Category::Visual, Behavior::create("ambience"), {
+  Setting::Bool("ambience-fog", "Fog", true, "Uses your own fog distance and color. Water and lava stay as they are."),
   Setting::Float("ambience-start", "Start", 90.0f, 0.0f, 200.0f, 1.0f, 0, "Starts fog at this distance (blocks)."),
   Setting::Float("ambience-end", "End", 150.0f, 0.0f, 200.0f, 1.0f, 0, "Reaches full fog at this distance (blocks)."),
-  Setting::Color("ambience-color", "Color", 0xFFFFFFFFu, "Sets the fog color."),
-  Setting::Bool("ambience-cover-horizon-band", "Cover Horizon Band", true, "Hides the bright horizon strip by matching the sky cutoff to fog end."),
+  Setting::Color("ambience-color", "Color", 0xFFD3E2F2u, "Sets the fog color."),
+  Setting::Bool("ambience-cover-horizon-band", "Cover Horizon Band", true, "Lets sky and clouds run into the fog and hides the sunrise and sunset strip."),
   Setting::Bool("ambience-sky", "Sky", false, "Overrides the upper sky color."),
   Setting::Color("ambience-sky-color", "Sky Color", 0xFF87CEEBu, "Sets the sky dome color."),
   Setting::Bool("ambience-custom-time", "Custom Time", true, "Overrides the visual time of day."),
@@ -228,22 +228,22 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-loot-min-pearls", "Min Pearls", 5.0f, 1.0f, 10.0f, 1.0f, 0, "Keeps this many pearl stacks and drops the rest."),
   Setting::Key("auto-loot-key", "Key", 0, "Press to run the loot routine."),
   }));
-  mm.add(Module("auto-mace", "Auto Mace", "Swaps the mace in your hand with a different item", Category::Combat, Behavior::create("auto-mace"), {
+  mm.add(Module("auto-mace", "Auto Mace", "Takes out the mace just before you land on someone, and hits", Category::Combat, Behavior::create("auto-mace"), {
   Setting::Float("auto-mace-horizontal-target-dist", "Horizontal Target Dist", 5.0f, 0.0f, 6.0f, 1.0f, 0, "Swaps only with a target within this horizontal distance (blocks)."),
-  Setting::Float("auto-mace-min-fall-distance", "Min Fall Distance", 10.0f, 0.0f, 100.0f, 1.0f, 0, "Swaps to the mace only after falling this far (blocks)."),
-  Setting::Bool("auto-mace-stun-slam", "Stun Slam", false, "Hits with the axe to stun, then maces."),
+  Setting::Float("auto-mace-min-fall-distance", "Min Fall Distance", 3.0f, 0.0f, 100.0f, 1.0f, 0, "Swaps to the mace only after falling this far (blocks). A smash needs at least 1.5."),
+  Setting::Bool("auto-mace-stun-slam", "Stun Slam", false, "Breaks a raised shield with the axe, then maces."),
   Setting::Enum("auto-mace-stun-slam-mode", "Stun Slam Mode", {"Chance","Hold Key"}, 0, "Chance fires on a random roll; Hold Key fires only while the bind is held."),
   Setting::Key("auto-mace-stun-slam-bind", "Stun Slam Bind", 0, "Hold to allow stun slams (Hold Key mode)."),
   Setting::Float("auto-mace-chance", "Chance", 100.0f, 0.0f, 100.0f, 1.0f, 0, "Rolls this chance on each stun slam (%)."),
   Setting::Bool("auto-mace-scale-with-fall", "Scale With Fall", false, "Scales the chance with fall distance; big drops fire more often."),
   Setting::Float("auto-mace-stun-min-fall", "Stun Min Fall", 0.0f, 0.0f, 100.0f, 1.0f, 0, "Stun-slams only after falling this far (blocks). 0 = module minimum."),
   Setting::Float("auto-mace-axe-hold-delay", "Axe Hold Delay", 0.0f, 0.0f, 10.0f, 1.0f, 0, "Holds the axe visibly this many ticks before hitting. 2–4 reads as legit."),
-  Setting::Bool("auto-mace-breach-check", "Breach Check", false, "Swaps to Breach instead of Density on low fall distance."),
+  Setting::Bool("auto-mace-breach-check", "Best Mace", true, "Picks the mace that hits hardest: Breach on short falls against armor, Density on long ones."),
   Setting::Bool("auto-mace-trigger", "Trigger", true, "Attacks with the mace automatically."),
   Setting::Bool("auto-mace-silent-aim", "Silent Aim", false, "Aims at the target server-side; your camera never moves."),
   Setting::Float("auto-mace-max-yaw", "Max Yaw", 180.0f, 0.0f, 180.0f, 1.0f, 0, "Caps silent aim at this yaw offset from your view (degrees)."),
   Setting::Bool("auto-mace-takeoff-elytra", "Takeoff Elytra", false, "Unequips the elytra when diving on a maceable target."),
-  Setting::Bool("auto-mace-swap-back", "Swap Back", false, "Returns to the previous slot after the mace hit lands."),
+  Setting::Bool("auto-mace-swap-back", "Swap Back", true, "Returns to the previous slot after the mace hit lands."),
   Setting::Float("auto-mace-swap-back-delay", "Swap Back Delay", 50.0f, 0.0f, 500.0f, 1.0f, 0, "Waits this long after the hit before swapping back (ms)."),
   Setting::Bool("auto-mace-expand-hitbox", "Expand Hitbox", false, "Grows the target hitbox for the hit. Easier hits, higher flag risk."),
   Setting::Float("auto-mace-hitbox-expansion", "Hitbox Expansion", 0.5f, 0.0f, 5.0f, 0.05f, 2, "Expands the target hitbox by this amount (blocks)."),
