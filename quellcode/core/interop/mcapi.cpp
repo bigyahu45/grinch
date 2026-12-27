@@ -2239,6 +2239,19 @@ void InternalGame::setGamma(float gamma) {
   jobject oi = e->GetObjectField(opt, F::F_Opt_gamma);
   if (e->ExceptionCheck()) e->ExceptionClear();
   if (!oi) return;
+  // the player's own brightness: kept while a module raises it, back afterwards. "Back to
+  // normal" without having raised it changes nothing
+  static jobject own = nullptr;
+  if (gamma > 1.f) {
+    if (!own) {
+      jobject cur = e->GetObjectField(oi, F::F_Oi_value);
+      own = cur ? e->NewGlobalRef(cur) : nullptr;
+    }
+  } else {
+    if (own) { e->SetObjectField(oi, F::F_Oi_value, own); e->DeleteGlobalRef(own); own = nullptr; }
+    e->DeleteLocalRef(oi);
+    return;
+  }
   jobject boxed = e->NewObject(C_Double, CT_Double, (jdouble)gamma);
   if (boxed) {
     // straight into the value field: set() rejects anything outside 0..1
