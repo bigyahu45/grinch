@@ -361,6 +361,7 @@ struct AutoShieldBreakerB : Behavior {
   void finish(Game& g, bool swapBack) {
     if (swapBack) { restore(g); return; }
     axe_.keep();
+    invSlot_ = -1; invHot_ = -1; // the axe stays where it is, also when the module goes off
     stage_ = 0; target_ = 0;
   }
   void doHit(Module& m, Game& g, const GameSnapshot& s, const EntityInfo& t) {
