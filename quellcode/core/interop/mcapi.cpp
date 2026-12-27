@@ -1025,7 +1025,7 @@ void buildSnapshot(GameSnapshot& snap) {
     if (conn) e->DeleteLocalRef(conn);
   }
   readBlastInputs(pl, snap.self.toughness, snap.self.resistance, snap.self.blastEpf);
-  if (wantHeartInputs() || client().mm().isModuleEnabled("auto-mace")) readGear(pl, snap.self.gear);
+  if (wantHeartInputs() || client().mm().isModuleEnabled("auto-mace") || client().mm().isModuleEnabled("auto-armor")) readGear(pl, snap.self.gear);
   if (jobject dif = e->CallObjectMethod(lv, M_Lac_getDifficulty)) { // explosion damage scales with it
     snap.difficulty = e->CallIntMethod(dif, M_Dif_getId);
     e->DeleteLocalRef(dif);

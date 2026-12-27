@@ -1463,7 +1463,7 @@ struct CartRefillB : Behavior {
     if (!delay_.elapsed((uint64_t)m.fval("cart-refill-delay"))) return;
     int src = invFind(s.self, "tnt_minecart");
     if (src < 0) return;
-    g.clickSlot(src, slot, "SWAP");
+    g.clickSlot(mainMenuSlot(s, src - 9), slot, "SWAP");
     delay_.reset();
   }
   bool snapOpen(const GameSnapshot& s) { return s.onScreen; }

@@ -112,31 +112,46 @@ REGISTER_BEHAVIOR(AntiTrapB, "antitrap");
 namespace {
 struct AutoArmorB : Behavior {
   uint64_t nextSwap_ = 0;
+  std::string tried_[4]; // worn piece a swap did not get off (Curse of Binding): leave that slot alone
+
+  static int rank(const std::string& id) { // by armor points, then toughness
+    static const char* mats[] = {"leather", "copper", "golden", "turtle", "chainmail", "iron", "diamond", "netherite"};
+    for (int i = 7; i >= 0; i--) if (contains(id, mats[i])) return i + 1;
+    return 0;
+  }
+  void onEnable(Module&) override { for (auto& t : tried_) t.clear(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || client().gameplayPaused() || !ownInventory(s)) return;
     std::string mode = m.enumVal("auto-armor-mode");
     if (mode == "Inventory" && !s.onScreen) return;            // only inside the screen
     if (mode == "Keybind" && !client().keyDown(m.kval("auto-armor-key"))) return;
     if (nowMs() < nextSwap_) return;
 
-    // One piece per delay window: the least-damaged of each type in the main
-    // inventory, quick-move (shift-click) equips it into its armor slot.
-    // Vanilla only quick-moves into EMPTY armor slots, so this fills gaps —
-    // it never silently replaces what you are wearing.
-    static const char* frag[4] = {"chestplate", "helmet", "leggings", "boots"};
+    // One piece per delay window: the best material in the main inventory, then the least
+    // damaged. An elytra you wear stays on.
+    static const char* frag[4] = {"helmet", "chestplate", "leggings", "boots"}; // menu slots 5-8
     for (int i = 0; i < 4; i++) {
-      int best = -1; float bestDmg = 1e9f;
+      const std::string& worn = s.self.gear.armor[i];
+      if (contains(worn, "elytra") || (!worn.empty() && tried_[i] == worn)) continue;
+      int best = -1, bestRank = worn.empty() ? 0 : rank(worn); float bestDmg = worn.empty() ? 1e9f : -1.f;
       for (int j = 0; j < 27; j++) {
         const ItemStackInfo& it = s.self.mainInv[j];
         if (it.empty || !contains(lower(it.itemName), frag[i])) continue;
         // avoid-cursed: enchant ids aren't in the snapshot, so when it's on we
         // only take unenchanted pieces (conservative — skips good enchants too).
         if (m.bval("auto-armor-avoid-cursed") && it.enchanted) continue;
-        if (it.damage < bestDmg) { bestDmg = it.damage; best = j; }
+        int r = rank(it.itemName);
+        if (r > bestRank || (r == bestRank && it.damage < bestDmg)) { bestRank = r; bestDmg = it.damage; best = j; }
       }
       if (best >= 0) {
-        g.clickSlot(9 + best, 0, "QUICK_MOVE");
+        if (worn.empty()) g.clickSlot(9 + best, 0, "QUICK_MOVE"); // only ever fills an empty armor slot
+        else {
+          g.clickSlot(9 + best, 0, "PICKUP");
+          g.clickSlot(5 + i, 0, "PICKUP");
+          g.clickSlot(9 + best, 0, "PICKUP");
+          tried_[i] = worn;
+        }
         nextSwap_ = nowMs() + (uint64_t)m.fval("auto-armor-delay");
         return;
       }
@@ -766,7 +781,7 @@ struct PotionRefillB : Behavior {
           const ItemStackInfo& it = s.self.mainInv[j];
           if (it.empty || !contains(lower(it.itemName), "splash_potion")) continue;
           if (m.bval("potion-refill-health-pot-only") && !healName(lower(it.display))) continue;
-          g.clickSlot(9 + j, i, "SWAP");
+          g.clickSlot(mainMenuSlot(s, j), i, "SWAP");
           next_ = nowMs() + rangeMs(m, "potion-refill-delay");
           break;
         }

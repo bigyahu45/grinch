@@ -139,7 +139,7 @@ void register_port_modules(ModuleManager& mm) {
   mm.add(Module("auto-armor", "Auto Armor", "Automatically equips the best armor from your inventory", Category::Utility, Behavior::create("auto-armor"), {
   Setting::Enum("auto-armor-mode", "Mode", {"Always","Inventory","Keybind"}, 0, "Always swaps anytime; Inventory only in the screen; Keybind only on key."),
   Setting::Key("auto-armor-key", "Key", 0, "Hold to allow armor swaps (Keybind mode)."),
-  Setting::Bool("auto-armor-avoid-cursed", "Avoid Cursed", true, "Skips armor with Curse of Binding or Vanishing."),
+  Setting::Bool("auto-armor-avoid-cursed", "Avoid Cursed", true, "Skips every enchanted piece, because it could be cursed. Turn this off to wear enchanted armor."),
   Setting::Float("auto-armor-delay", "Delay", 100.0f, 0.0f, 1000.0f, 1.0f, 0, "Waits at least this long between swaps (ms)."),
   }));
   mm.add(Module("auto-cart", "Auto Cart", "Automatically places minecarts at your feet for cart-mode combat", Category::Combat, Behavior::create("auto-cart"), {
