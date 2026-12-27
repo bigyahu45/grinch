@@ -1797,8 +1797,7 @@ struct CobwebPlacerB : Behavior {
     Vec3 cell(0, 1e9f, 0);
     std::string mode = m.enumVal("cobweb-placer-mode");
     if (mode == "Manual") {
-      Vec3 look = mcLookDir(s.self.yaw, s.self.pitch);
-      cell = blockCoord(s.self.eye + look * 4.f);
+      if (!lookPlaceCell(g, s, cell)) return; // the free cell in front of the block you look at
     } else {
       const EntityInfo* t = playerTarget(s, m.fval("cobweb-placer-target-range"));
       if (!t) { webs_ = 0; return; }
