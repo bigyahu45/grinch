@@ -158,7 +158,9 @@ void onKey(Window* w, int key, int scancode, int action, int mods) {
       feedMods(io, fixMods(key, down, mods));
       ImGuiKey ik = toImGuiKey(key);
       if (ik != ImGuiKey_None) io.AddKeyEvent(ik, down);
-      return; // swallowed
+      // Closing the menu makes the game read which keys are held (KeyMapping.setAll). It needs the
+      // release of those too, or the player keeps walking.
+      if (down || wasOpen || key == client().menuKey || key == keys::K_ESCAPE) return; // swallowed
     }
   }
   g_key.forward(w, key, scancode, action, mods);
