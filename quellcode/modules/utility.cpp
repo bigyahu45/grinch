@@ -428,7 +428,7 @@ REGISTER_BEHAVIOR(AutoSoupB, "auto-soup");
 namespace {
 struct MacrosB : Behavior {
   enum class St { Idle, Switch, Use, Rod, Restore } st_ = St::Idle;
-  KeyEdge projKey_, pearlKey_, headKey_, gappleKey_, potionKey_, rodKey_[5];
+  KeyEdge keys_[5];
   int prevSlot_ = -1;
   int wantSlot_ = -1; bool wantHold_ = false; uint64_t wantUntil_ = 0; // switch awaiting the manager
   uint64_t t_ = 0, holdUntil_ = 0;
@@ -448,9 +448,9 @@ struct MacrosB : Behavior {
       int anyKey[5] = {m.kval("macros-projectile"), m.kval("macros-pearl"),
                         m.kval("macros-golden-head"), m.kval("macros-golden-apple"),
                         m.kval("macros-health-potion")};
-      bool rod = false;
-      for (int i = 0; i < 5; i++) if (rodKey_[i].pressed(anyKey[i]) && holdingRod) rod = true;
-      if (rod) {
+      bool hit[5], any = false; // all of them every frame: a key held through the rod throws nothing afterwards
+      for (int i = 0; i < 5; i++) any |= hit[i] = keys_[i].pressed(anyKey[i]);
+      if (any && holdingRod) {
         rodPhase_ = 0;
         game.useItem(); // cast
         t_ = nowMs() + (uint64_t)m.fval("macros-rod"); // reel delay
@@ -459,20 +459,20 @@ struct MacrosB : Behavior {
       }
 
       int slot = -1; bool hold = false; float holdMs = 1700;
-      if (m.kval("macros-projectile") && projKey_.pressed(m.kval("macros-projectile"))) {
+      if (hit[0]) {
         const char* ns[3] = {"fire_charge", "snowball", "egg"};
         slot = findHotbarAny(snap.self, ns, 3);
-      } else if (m.kval("macros-pearl") && pearlKey_.pressed(m.kval("macros-pearl"))) {
+      } else if (hit[1]) {
         slot = findHotbar(snap.self, "ender_pearl");
-      } else if (m.kval("macros-golden-head") && headKey_.pressed(m.kval("macros-golden-head"))) {
+      } else if (hit[2]) {
         slot = findHotbar(snap.self, "golden_head");
         for (int i = 0; i < 9 && slot < 0; i++) // servers make it from a player head with a name
           if (contains(snap.self.hotbar[i].itemName, "player_head") && contains(lower(snap.self.hotbar[i].display), "golden")) slot = i;
         if (slot >= 0) hold = true;
-      } else if (m.kval("macros-golden-apple") && gappleKey_.pressed(m.kval("macros-golden-apple"))) {
+      } else if (hit[3]) {
         slot = findHotbar(snap.self, "golden_apple");
         hold = true;
-      } else if (m.kval("macros-health-potion") && potionKey_.pressed(m.kval("macros-health-potion"))) {
+      } else if (hit[4]) {
         if (m.fval("macros-min-health") < 20.f && snap.self.health >= m.fval("macros-min-health")) return; // only when hurt enough
         for (int i = 0; i < 9 && slot < 0; i++)
           if (contains(snap.self.hotbar[i].itemName, "potion") && healName(lower(snap.self.hotbar[i].display))) slot = i;
