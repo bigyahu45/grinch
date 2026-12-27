@@ -237,12 +237,16 @@ struct BlockInB : Behavior {
         }
     return best;
   }
-  void buildRing(const Vec3& base) {
+  void buildRing(const Vec3& base, bool roof) {
     cells_.clear();
     static const int dx[4] = {-1, 1, 0, 0}, dz[4] = {0, 0, -1, 1};
     for (int level = 0; level < 2; level++) // feet + head height
       for (int i = 0; i < 4; i++)
         cells_.push_back(Vec3(base.x + dx[i], base.y + level, base.z + dz[i]));
+    if (roof) { // needs a third block at one side to hang on
+      cells_.push_back(Vec3(base.x + dx[0], base.y + 2, base.z + dz[0]));
+      cells_.push_back(Vec3(base.x, base.y + 2, base.z));
+    }
   }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { reset(game, m); return; }
@@ -259,12 +263,8 @@ struct BlockInB : Behavior {
         Vec3 bed = findBed(game, snap);
         if (bed.x != 0.f || bed.y != 0.f || bed.z != 0.f) { base = bed; have = true; }
       }
-      if (!have) { // cage the nearest enemy
-        const EntityInfo* t = bestTarget(snap, "Players", 6.f, 180.f, true);
-        if (!t) { client().notify("Block-in: no target", 0xCCFF5A5Au); return; }
-        base = Vec3(std::floor(t->pos.x), std::floor(t->pos.y), std::floor(t->pos.z));
-      }
-      buildRing(base);
+      if (!have) base = Vec3(std::floor(snap.self.pos.x), std::floor(snap.self.pos.y), std::floor(snap.self.pos.z)); // ourselves
+      buildRing(base, !have);
       idx_ = 0;
       startYaw_ = snap.self.yaw;
       startPitch_ = snap.self.pitch;

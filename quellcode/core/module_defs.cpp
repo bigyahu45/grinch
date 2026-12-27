@@ -325,10 +325,10 @@ void register_builtin_modules(ModuleManager& mm) {
   mm.add(Module("fast-place", "Fast Place", "", Category::Utility, Behavior::create("fast-place"), {
 
   }));
-  mm.add(Module("block-in", "Block-in", "", Category::Utility, Behavior::create("block-in"), {
+  mm.add(Module("block-in", "Block-in", "Builds blocks around you", Category::Utility, Behavior::create("block-in"), {
   Setting::Key("block-in-key","Key",0, "Key bind to trigger block-in"),
-  Setting::Bool("block-in-bed-finder","Bed finder",false, "Find the closest bed and block-in towards it"),
-  Setting::Bool("block-in-center-crosshair","Center crosshair",true, "Aim towards the nearest bed or back to where you were aiming if no bed is found"),
+  Setting::Bool("block-in-bed-finder","Bed finder",false, "Block in the closest bed instead of yourself"),
+  Setting::Bool("block-in-center-crosshair","Center crosshair",true, "Turn towards each block while placing, then back to where you were aiming"),
   Setting::Bool("block-in-lock-input","Lock input",false, "Disallow pressing of movement keys while blocking in"),
   Setting::Float("block-in-speed","Speed",15.0f, 1.0f, 100.0f, 1.0f, 0, "Speed of aiming towards blocks"),
   Setting::Float("block-in-place-delay","Place delay",2.0f, 0.0f, 10.0f, 1.0f, 0, "Delay for placing blocks")
