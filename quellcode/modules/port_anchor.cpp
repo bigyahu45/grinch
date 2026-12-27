@@ -1201,11 +1201,11 @@ struct AutoObbyCrystalB : Behavior {
   bool hasTarget(Module& m, const GameSnapshot& s, const EntityInfo** out) {
     const EntityInfo* t = byHandle(s, target_);
     if (t && !t->dead && isEnemyOf(s, *t, false) && distTo(s, *t) <= m.fval("auto-obby-crystal-max-target-distance")) { *out = t; return true; }
-    const EntityInfo* nt = playerTarget(s, m.fval("auto-obby-crystal-target-range"));
+    const EntityInfo* nt = playerTarget(s, std::min(m.fval("auto-obby-crystal-target-range"), m.fval("auto-obby-crystal-max-target-distance")));
     if (nt) { target_ = nt->handle; *out = nt; return true; }
     return false;
   }
-  void onEnable(Module&) override { phase_ = Idle; first_.reset(); }
+  void onEnable(Module&) override { phase_ = Idle; target_ = 0; first_.reset(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
