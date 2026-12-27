@@ -1121,7 +1121,15 @@ void buildSnapshot(GameSnapshot& snap) {
             // held items: shield checks, nametags
             if (jobject st = callObj(ent, M_Liv_getMainHandItem)) { ei.mainHand = readStack(st).itemName; e->DeleteLocalRef(st); }
             if (jobject st = callObj(ent, M_Liv_getOffhandItem)) { ei.offHand = readStack(st).itemName; e->DeleteLocalRef(st); }
-            if (wantHeartInputs()) { readGear(ent, ei.gear); readDamageEvent(ent, ei); }
+            if (heartInputs) readGear(ent, ei.gear);
+            else if (gearText) {
+              static std::unordered_map<uint64_t, std::pair<uint64_t, GearInfo>> kept;
+              if (kept.size() > 512) kept.clear();
+              auto& k = kept[ei.handle];
+              if (snap.time - k.first >= 500) { k = {snap.time, GearInfo{}}; readGear(ent, k.second); }
+              ei.gear = k.second;
+            }
+            if (damageEvents) readDamageEvent(ent, ei);
           }
         }
         if (ei.kind == EntKind::Player) {

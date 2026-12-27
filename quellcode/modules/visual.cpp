@@ -265,11 +265,19 @@ struct NameTagsB : Behavior {
     bool invisibles = m.bval("name-tags-invisibles");
     bool vanilla = m.bval("name-tags-vanilla-tags");
 
-    for (auto& e : snap.entities) {
-      if (!entityShown(snap, e, invisibles)) continue;
-      if (e.kind != EntKind::Player) continue;
+    const float fadeAt = m.fval("name-tags-fade-distance"); // the top of its bar: never
+    const bool enchants = m.bval("name-tags-enchantments") || m.bval("name-tags-show-enchants");
+    const bool hands = m.bval("name-tags-hands") || m.bval("name-tags-show-held-item");
+    const bool armor = m.bval("name-tags-armor") || m.bval("name-tags-show-armour");
+    const bool heart = m.bval("name-tags-health"), number = heart || m.bval("name-tags-health-number");
+
+    for (const EntityInfo* ep : nearest(snap, maxDist, (int)m.fval("name-tags-limit"), [&](const EntityInfo& e) { return entityShown(snap, e, invisibles); })) {
+      const EntityInfo& e = *ep;
       Vec3 p = effPos(snap, e);
-      if (snap.self.pos.distTo(p) > maxDist) continue;
+      const float d = snap.self.pos.distTo(p);
+      const float show = fadeAt >= 200.f ? 1.f : std::max(0.f, std::min(1.f, (fadeAt - d) / 10.f));
+      if (show <= 0.f) continue;
+      auto fade = [&](uint32_t c) { return withAlpha(c, (uint32_t)((float)(c >> 24) * show)); };
       Vec3 tagPos(p.x, p.y + e.size.y + 0.35f, p.z);
       Vec2 sp;
       if (!w2s(snap, tagPos, sp)) continue;
@@ -281,13 +289,13 @@ struct NameTagsB : Behavior {
       bool teamColored = !friendColored && hasTeamColor && m.bval("name-tags-team-color");
       if (teamColored) nameColor = e.teamColor;
       else if (m.bval("name-tags-override-name-color") || (hasTeamColor && !friendColored)) nameColor = theme::accent();
-      if (m.bval("name-tags-health")) {
+      if (number) {
         float hp = std::max(0.f, e.health);
         char buf[32]; snprintf(buf, sizeof(buf), " %.1f", hp);
         label += buf;
       }
       if (m.bval("name-tags-distance")) {
-        char buf[32]; snprintf(buf, sizeof(buf), " %dm", (int)snap.self.pos.distTo(p));
+        char buf[32]; snprintf(buf, sizeof(buf), " %dm", (int)d);
         label += buf;
       }
       if (m.bval("name-tags-totem-pops") && e.kind == EntKind::Player) {
@@ -296,27 +304,47 @@ struct NameTagsB : Behavior {
       }
 
       float size = 15.f;
-      if (m.bval("name-tags-distance-scaling")) {
-        float d = snap.self.pos.distTo(p);
-        size = std::max(9.f, std::min(18.f, 260.f / std::max(4.f, d)));
-      }
+      if (m.bval("name-tags-distance-scaling")) size = std::max(9.f, std::min(18.f, 260.f / std::max(4.f, d)));
+      size *= m.fval("name-tags-scale");
+
+      // what they hold and wear, in smaller lines between the name and the head
+      std::vector<std::string> lines;
+      if (hands) lines.push_back(handsText(e, enchants));
+      if (armor && e.armor > 0.f) lines.push_back("Armor " + std::to_string((int)e.armor) + (enchants ? armorEnchants(e.gear) : ""));
+      const float small = size * 0.8f;
+      float up = 0.f;
+      for (auto& l : lines) if (!l.empty()) up += small + 2.f;
+
+      const float heartW = heart ? size + 3.f : 0.f;
       Vec2 ts = dl.textSize(label, size);
-      Vec2 tl(sp.x - ts.x * 0.5f, sp.y - ts.y);
+      ts.x += heartW;
+      Vec2 tl(sp.x - ts.x * 0.5f, sp.y - ts.y - (up > 0.f ? up + 3.f : 0.f));
+      const float textH = ts.y;
+      for (auto& l : lines) ts.x = std::max(ts.x, l.empty() ? 0.f : dl.textSize(l, small).x);
+      const float left = sp.x - ts.x * 0.5f;
+      // black, dark blue, dark red and dark purple names need a light tag to be read at all
+      const float lum = 0.2126f * ((nameColor >> 16) & 0xFF) + 0.7152f * ((nameColor >> 8) & 0xFF) + 0.0722f * (nameColor & 0xFF);
+      const bool pale = !vanilla && teamColored && lum < 50.f;
       if (!vanilla) {
-        // black, dark blue, dark red and dark purple names need a light tag to be read at all
-        float lum = 0.2126f * ((nameColor >> 16) & 0xFF) + 0.7152f * ((nameColor >> 8) & 0xFF) + 0.0722f * (nameColor & 0xFF);
-        uint32_t back = teamColored && lum < 50.f ? 0xCCD8D8D8u : 0xAA111111u;
-        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x + ts.x + 5.f, tl.y + ts.y + 3.f), back, 0.f);
-        dl.rectFilled(Vec2(tl.x - 5.f, tl.y - 3.f), Vec2(tl.x - 2.f, tl.y + ts.y + 3.f), teamColored ? nameColor : theme::accent(), 0.f);
+        uint32_t back = pale ? 0xCCD8D8D8u : 0xAA111111u;
+        dl.rectFilled(Vec2(left - 5.f, tl.y - 3.f), Vec2(left + ts.x + 5.f, tl.y + textH + 3.f + up), fade(back), 0.f);
+        dl.rectFilled(Vec2(left - 5.f, tl.y - 3.f), Vec2(left - 2.f, tl.y + textH + 3.f + up), fade(teamColored ? nameColor : theme::accent()), 0.f);
+      } else { // the game's own look: a faint grey plate and white text
+        dl.rectFilled(Vec2(left - 2.f, tl.y - 1.f), Vec2(left + ts.x + 2.f, tl.y + textH + 1.f + up), fade(0x60000000u), 0.f);
+        if (!teamColored && !friendColored && !m.bval("name-tags-override-name-color")) nameColor = theme::WHITE;
       }
-      if (m.bval("name-tags-health")) { // heart glyph colored by health
-        float hr = std::max(0.f, std::min(1.f, e.health / e.maxHealth));
-        dl.text(Vec2(tl.x, tl.y), "\x7", lerpColor(theme::RED, theme::GREEN, hr), size);
-        dl.text(Vec2(tl.x + dl.textSize("\x7", size).x + 3.f, tl.y), label, teamColored ? nameColor : theme::TEXT, size);
-      } else {
-        dl.text(tl, label, nameColor, size);
+      if (heart) {
+        float hr = std::max(0.f, std::min(1.f, e.health / std::max(1.f, e.maxHealth)));
+        drawHeart(dl, Vec2(tl.x, tl.y + (textH - size) * 0.5f), size, fade(lerpColor(theme::RED, theme::GREEN, hr)));
       }
-      if (e.invisible) dl.text(Vec2(tl.x, tl.y - size - 2.f), "(invisible)", theme::TEXT_DIM, size * 0.8f);
+      dl.text(Vec2(tl.x + heartW, tl.y), label, fade(nameColor), size);
+      float ly = tl.y + textH + 2.f;
+      for (auto& l : lines) {
+        if (l.empty()) continue;
+        dl.text(Vec2(sp.x - dl.textSize(l, small).x * 0.5f, ly), l, fade(pale ? 0xFF303030u : theme::TEXT), small);
+        ly += small + 2.f;
+      }
+      if (e.invisible) dl.text(Vec2(tl.x, tl.y - size - 2.f), "(invisible)", fade(theme::TEXT_DIM), size * 0.8f);
     }
   }
 };
