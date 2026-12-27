@@ -1968,9 +1968,12 @@ struct GhostPlaceB : Behavior {
     const EntityInfo* e = byHandle(snap, ent);
     if (!e || e->kind != EntKind::Player) return;
     bool cobwebOnly = m.bval("ghost-place-cobweb-only");
-    if (cobwebOnly && !holdingLike(snap.self, "cobweb")) return;
-    if (!cobwebOnly && !snap.self.holdingBlock && !holdingLike(snap.self, "cobweb")) return;
-    if (m.bval("ghost-place-use-offhand") && contains(lower(snap.self.offhand.itemName), "cobweb")) {}
+    auto fits = [&](const std::string& n, bool block) { return contains(lower(n), "cobweb") || (!cobwebOnly && block); };
+    const std::string& off = snap.self.offhand.itemName;
+    bool offBlock = contains(off, "obsidian") || contains(off, "planks") || contains(off, "stone") || contains(off, "wool") || contains(off, "block");
+    // the game itself uses the offhand when the main hand has nothing to place
+    if (!fits(snap.self.heldName, snap.self.holdingBlock) &&
+        !(m.bval("ghost-place-use-offhand") && !snap.self.offhand.empty && fits(off, offBlock))) return;
     // place into the cell behind the entity, along our look direction
     Vec3 look = mcLookDir(snap.self.yaw, snap.self.pitch);
     Vec3 cell;
