@@ -350,13 +350,18 @@ struct PearlTrajectoryB : Behavior {
       Path& p = paths_[e.handle];
       p.pts.clear();
       p.landed = false;
+      p.pts.push_back(e.pos);
       Vec3 w = e.pos;
       for (int step = 0; step < 400; step++) {
-        v = v * 0.99f;
-        v.y -= 0.03f;
-        w = w + v;
-        if (g.blockAt(w)) { p.land = w; p.landed = true; break; }
-        if (step % 6 == 0) p.pts.push_back(w);
+        const Vec3 from = w;
+        projectileTick(w, v, 0.03f, 0.99f, true);
+        const int n = std::max(1, std::min(12, (int)std::ceil((w - from).length() / 0.25f)));
+        for (int i = 1; i <= n && !p.landed; i++) {
+          const Vec3 at = from + (w - from) * ((float)i / (float)n);
+          if (g.blockAt(at)) { p.land = at; p.landed = true; }
+        }
+        if (p.landed) { p.pts.push_back(p.land); break; }
+        if (step % 2 == 0) p.pts.push_back(w);
       }
     }
     // prune pearls that landed / despawned
@@ -396,9 +401,11 @@ struct PearlTrajectoryB : Behavior {
       Vec2 ts = dl.textSize(tag, sz);
       if (m.bval("pearl-trajectory-tag-background"))
         dl.rectFilled(Vec2(lp.x - ts.x * 0.5f - 5.f, lp.y - ts.y * 0.5f - 4.f),
-                      Vec2(lp.x + ts.x * 0.5f + 5.f, lp.y + ts.y * 0.5f + 4.f), 0xB40F0F12u, 5.f);
-      dl.text(Vec2(lp.x - ts.x * 0.5f, lp.y - ts.y * 0.5f), tag, 0xFFE8E6E3u, sz);
-      dl.circleFilled(lp, 3.f * scale, withAlpha(theme::accent(), 0.8f), withAlpha(theme::accent(), 0.4f), 10);
+                      Vec2(lp.x + ts.x * 0.5f + 5.f, lp.y + ts.y * 0.5f + 4.f), withAlpha(m.cval("pearl-trajectory-tag-bg-color"), 0.7f), 5.f);
+      const uint32_t bg = m.cval("pearl-trajectory-tag-bg-color"); // dark text on a light panel
+      const bool light = m.bval("pearl-trajectory-tag-background") && 0.3f * theme::r(bg) + 0.6f * theme::g(bg) + 0.1f * theme::b(bg) > 0.45f;
+      dl.text(Vec2(lp.x - ts.x * 0.5f, lp.y - ts.y * 0.5f), tag, light ? theme::ON_ACCENT : theme::TEXT, sz);
+      dl.circleFilled(lp + Vec2(0.f, ts.y * 0.5f + 8.f * scale), 3.f * scale, withAlpha(theme::accent(), 0.8f), withAlpha(theme::accent(), 0.4f), 10);
     }
   }
   void onDisable(Module& m) override { paths_.clear(); (void)m; }
