@@ -871,9 +871,24 @@ struct AutoCrystalB : Behavior {
   Timer step_;
   enum Phase { Idle, Place, Break } phase_ = Idle;
   Vec3 crystal_;
+  bool switch_ = false; // Switch: crystals in hand once after enabling
+  void onEnable(Module& m) override { phase_ = Idle; switch_ = m.bval("auto-crystal-switch"); }
+  void onDisable(Module& m) override { // Always Break Last off: the crystal under the crosshair still goes
+    Game* g = client().game();
+    if (!g || m.bval("auto-crystal-always-break-last")) return;
+    const GameSnapshot& s = client().snap();
+    const EntityInfo* c = byHandle(s, g->crosshairEntity());
+    if (s.inGame && c && c->kind == EntKind::Crystal && !c->dead) { g->attack(c->handle); registerAttack(c->handle); }
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
+    if (switch_) {
+      int slot = hotbarFind(s.self, "end_crystal");
+      if (slot >= 0 && !invq::hold(g, s.self, slot)) return; // switch pending
+      if (slot >= 0) invq::keep();
+      switch_ = false;
+    }
     if (m.bval("auto-crystal-pause-on-kill")) {
       for (auto& e : s.entities)
         if (e.kind == EntKind::Player && e.dead && distTo(s, e) < 8.f) return;
@@ -901,7 +916,9 @@ struct AutoCrystalB : Behavior {
           float yaw, pitch; anglesTo(s.self.eye, ctr, yaw, pitch);
           rot::snap(s.self.yaw, pitch);
         }
-        if (placeAt(g, c)) { crystal_ = c; phase_ = Break; step_.reset(); }
+        bool placed = placeAt(g, c);
+        if (m.bval("auto-crystal-head-bob")) silentRestore(s); // your view stays
+        if (placed) { crystal_ = c; phase_ = Break; step_.reset(); }
         return;
       }
       return;
@@ -909,8 +926,14 @@ struct AutoCrystalB : Behavior {
     // Break
     if (m.bval("auto-crystal-damage-tick") && t->hurtTime > 0) return;
     for (auto* c : allOf(s, EntKind::Crystal, 6.f)) {
+      const bool bob = m.bval("auto-crystal-head-bob");
+      if (bob) {
+        float yaw, pitch; anglesTo(s.self.eye, aimPoint(s, *c, true), yaw, pitch);
+        rot::snap(s.self.yaw, pitch);
+      }
       g.attack(c->handle);
       registerAttack(c->handle);
+      if (bob) silentRestore(s);
       phase_ = Idle; step_.reset();
       return;
     }
