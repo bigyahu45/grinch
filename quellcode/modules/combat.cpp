@@ -313,10 +313,10 @@ REGISTER_BEHAVIOR(TriggerbotB, "triggerbot");
 namespace {
 struct ReachB : Behavior {
   float applied_ = -1.f;
-  uint64_t lastAttack_ = 0;
+  uint64_t lastAttack_ = 0, setAtMs_ = 0;
+  float set_ = -1.f; // what the game was last told
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    (void)snap;
-    if (!m.enabled.load()) return;
+    if (!m.enabled.load() || !snap.inGame) return;
     // the reference: re-roll the reach inside [min,max] after each of our attacks
     if (combat().attackAtMs != lastAttack_ && combat().attackAtMs > 0) {
       lastAttack_ = combat().attackAtMs;
@@ -324,19 +324,32 @@ struct ReachB : Behavior {
     }
     if (applied_ < 0.f) {
       float lo = m.fval("reach-min-range"), hi = m.fval("reach-max-range");
-      if (m.bval("reach-combo-mode")) { // after the combo cap, only the legit range
-        float maxHits = m.fval("reach-max-hits");
-        if (maxHits > 0.5f && (float)combat().comboHits >= maxHits) hi = lo;
-      }
       if (hi < lo) hi = lo;
-      applied_ = lo + (float)rng().next01() * (hi - lo);
-      game.setReach(applied_);
-      setReachCurrent(applied_); // attack gates read the live roll (reachLimit())
+      float addLo = m.fval("reach-reach-min"), addHi = std::max(addLo, m.fval("reach-reach-max"));
+      applied_ = lo + (float)rng().next01() * (hi - lo) + addLo + (float)rng().next01() * (addHi - addLo);
+      if (rng().next01() * 100.0 >= m.fval("reach-chance")) applied_ = 3.f; // Chance: this hit stays vanilla
+      if (m.bval("reach-combo-mode")) { // past the combo cap: vanilla range
+        float maxHits = m.fval("reach-max-hits");
+        if (maxHits > 0.5f && (float)combat().comboHits >= maxHits) applied_ = 3.f;
+      }
+    }
+    float r = applied_;
+    if (m.bval("reach-sprint-check") && !snap.self.sprinting) r = 3.f;
+    if (r > 3.f && m.bval("reach-vertical-check")) { // same y level as the player in front of us: no reach
+      const EntityInfo* t = bestTarget(snap, "Players", r + 2.f, 60.f, true);
+      if (t && std::abs(t->pos.y - snap.self.pos.y) < 0.1f) r = 3.f;
+    }
+    // again every second: a respawn brings a new player with the vanilla range
+    if (r != set_ || nowMs() - setAtMs_ >= 1000) {
+      set_ = r;
+      setAtMs_ = nowMs();
+      game.setReach(r);
+      setReachCurrent(r); // attack gates read the live roll (reachLimit())
     }
   }
   void onDisable(Module&) override {
     if (Game* g = client().game()) g->setReach(3.f);
-    applied_ = -1.f;
+    applied_ = set_ = -1.f;
     lastAttack_ = 0;
     setReachCurrent(-1.f);
   }
