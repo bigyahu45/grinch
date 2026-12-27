@@ -904,6 +904,8 @@ static void fillPlayer(PlayerInfo& p, jobject pl) {
   }
   int hi = std::max(0, std::min(8, p.hotbarIndex));
   const ItemStackInfo& held = p.hotbar[hi];
+  p.heldName.clear(); // the snapshot is reused: an empty hand kept the last item's name
+  p.holdingWeapon = p.holdingBlock = p.holdingProjectile = false;
   if (!held.empty) {
     p.heldName = held.itemName;
     // axes only count as weapons while the Options module says so

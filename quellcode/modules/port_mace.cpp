@@ -94,17 +94,6 @@ inline float horizDist(const Vec3& a, const Vec3& b) {
 inline uint32_t withAlpha(uint32_t rgb, float alpha255) {
   return (((uint32_t)std::max(0.f, std::min(255.f, alpha255)) & 0xFF) << 24) | (rgb & 0xFFFFFF);
 }
-// Prefer an enchanted mace when the enchant check matters (Breach vs Density).
-inline int maceSlot(const PlayerInfo& p, bool enchantedFirst) {
-  int first = -1;
-  for (int i = 0; i < 9; i++) {
-    if (p.hotbar[i].empty || !contains(lower(p.hotbar[i].itemName), "mace")) continue;
-    if (first < 0) first = i;
-    if (enchantedFirst && p.hotbar[i].enchanted) return i;
-  }
-  return first;
-}
-
 // ============================================================ Auto Mace
 namespace {
 struct AutoMaceB : Behavior {
@@ -277,38 +266,32 @@ REGISTER_BEHAVIOR(AutoMaceB, "auto-mace");
 
 // ============================================================ Breach Swap
 namespace {
+// The hit itself goes out with the mace in hand, then your slot comes back. The server
+// reads Breach off the held item, so a swap after the hit would change nothing.
 struct BreachSwapB : Behavior {
-  uint64_t lastAttack_ = 0;
-  Timer hold_;
-  Swapper swap_;
-  bool holding_ = false;
-  int slotWanted_ = -1; // swap the shared manager wouldn't grant yet
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
-    const CombatShared& c = combat();
-    if (c.attackAtMs != lastAttack_) {
-      lastAttack_ = c.attackAtMs;
-      const EntityInfo* t = byHandle(s, c.attackHandle);
-      bool player = t && t->kind == EntKind::Player;
-      slotWanted_ = -1;
-      if (player && rng().next01() * 100.f <= m.fval("breach-swap-chance")) {
-        int slot = maceSlot(s.self, true);
-        if (slot >= 0 && slot != s.self.hotbarIndex) slotWanted_ = slot;
-      }
-    }
-    if (slotWanted_ >= 0 && !holding_) { // retries while the switch window is busy
-      swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      if (invq::hold(g, s.self, slotWanted_, 1000, this)) {
-        slotWanted_ = -1;
-        holding_ = true;
-        hold_.reset();
-      }
-    }
-    if (holding_ && hold_.elapsed(150)) { // hold the breach mace for the follow-up window
-      swap_.back(g, s.self);
-      holding_ = false;
-    }
+  static int breachSlot(const PlayerInfo& p) {
+    int best = -1;
+    for (int i = 0; i < 9; i++)
+      if (!p.hotbar[i].empty && p.hotbar[i].breach > 0 && (best < 0 || p.hotbar[i].breach > p.hotbar[best].breach)) best = i;
+    return best;
+  }
+  // 1 = the hit was sent with the mace, 0 = not ours
+  int takeHit(Module& m, Game& g, const GameSnapshot& s, const EntityInfo& t) override {
+    if (t.kind != EntKind::Player || atk::shieldUp(t)) return 0; // a raised shield is for the axe modules
+    int slot = breachSlot(s.self);
+    if (slot < 0 || slot == s.self.hotbarIndex || invq::originalSlot() >= 0) return 0; // none, already held, or a swap is running
+    if (rng().next01() * 100.f > m.fval("breach-swap-chance")) return 0;
+    g.swapAttack(t.handle, slot, true);
+    return 1;
+  }
+  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
+    if (!m.enabled.load() || button != 0 || !down || !s.inGame || s.onScreen || client().gameplayPaused()) return;
+    Game* g = client().game();
+    uint64_t h = g ? g->crosshairEntity() : 0;
+    const EntityInfo* t = h ? byHandle(s, h) : nullptr;
+    if (!t || !atk::mayAttack() || !takeHit(m, *g, s, *t)) return;
+    registerAttack(h);
+    client().swallowClick(); // this was the click's hit
   }
 };
 REGISTER_BEHAVIOR(BreachSwapB, "breach-swap");
@@ -612,6 +595,7 @@ struct AutoPearlCatchB : Behavior {
       if (!pearl_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
       if (lookUp(-90.f)) {
         g.useItem();
+        if (!legit) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
         stage_ = 1;
         step_.reset();
       }
@@ -634,7 +618,7 @@ struct AutoPearlCatchB : Behavior {
         stage_ = 3;
         wc_.back(g, s.self);
         pearl_.back(g, s.self);
-        if (legit) rot::snap(s.self.yaw, 0.f); // park the camera level again
+        rot::snap(s.self.yaw, legit ? 0.f : s.self.pitch); // legit: park the camera level again
         m.setEnabled(false);
       }
     }
@@ -649,7 +633,22 @@ struct DiagonalPearlCatchB : Behavior {
   Timer step_;
   Swapper pearl_, wc_;
   int stage_ = 0;
-  float wcPitch_ = -45.f;
+  // The angle at which a wind charge thrown now meets our pearl in the air. The charge flies
+  // straight at 1.5 blocks a tick, the pearl falls and slows down. false = not in the next 3 s.
+  static bool intercept(const GameSnapshot& s, float& yaw, float& pitch) {
+    const EntityInfo* pearl = nullptr;
+    for (auto& e : s.entities)
+      if (contains(e.typeName, "ender_pearl") && !e.dead && e.ageTicks < 20 && (!pearl || distTo(s, e) < distTo(s, *pearl))) pearl = &e;
+    if (!pearl) return false;
+    Vec3 p = pearl->pos, v = p - pearl->prevPos;
+    float best = 1.f;
+    for (int t = 1; t <= 60; t++) {
+      v.y -= .03f; v = v * .99f; p = p + v;
+      float miss = std::abs(p.distTo(s.self.eye) - 1.5f * t);
+      if (miss < best) { best = miss; anglesTo(s.self.eye, p, yaw, pitch); }
+    }
+    return best < 1.f;
+  }
   void onEnable(Module&) override { stage_ = 0; }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
@@ -658,30 +657,9 @@ struct DiagonalPearlCatchB : Behavior {
     if (stage_ == 0) {
       if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
       if (!pearl_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
-      wcPitch_ = -45.f;
-      if (m.enumVal("diagonal-pearl-catch-mode") == "Trajectory") {
-        // search the wind-charge angle that intercepts the pearl arc earliest
-        Vec3 v0 = mcLookDir(s.self.yaw, -45.f) * 1.5f;
-        std::vector<Vec3> pearlPath;
-        simulatePearl(s.self.eye, v0, 100, &pearlPath);
-        float bestD = 1e9f;
-        for (float p = -20.f; p >= -80.f; p -= 5.f) {
-          Vec3 w0 = mcLookDir(s.self.yaw, p) * 1.5f;
-          std::vector<Vec3> wcPath;
-          simulatePearl(s.self.eye, w0, 100, &wcPath);
-          size_t n = std::min(pearlPath.size(), wcPath.size());
-          for (size_t i = 0; i < n; i++) {
-            float d = pearlPath[i].distTo(wcPath[i]);
-            if (d < bestD) { bestD = d; wcPitch_ = p; }
-          }
-        }
-      }
-      float yaw = s.self.yaw;
-      float dyaw = wrapDegrees(yaw - s.self.yaw);
-      float cap = m.fval("diagonal-pearl-catch-max-yaw-delta");
-      if (std::abs(dyaw) > cap) yaw = s.self.yaw + cap * (dyaw > 0 ? 1.f : -1.f);
-      rot::snap(yaw, -45.f);
+      rot::snap(s.self.yaw, -45.f);
       g.useItem(); // diagonal pearl
+      if (silent) rot::snap(s.self.yaw, s.self.pitch);
       stage_ = 1;
       step_.reset();
     } else if (stage_ == 1 && step_.elapsed((uint64_t)m.fval("diagonal-pearl-catch-wind-charge-delay"))) {
@@ -692,8 +670,13 @@ struct DiagonalPearlCatchB : Behavior {
       }
       // direction must land before the use, so this is a snap in both modes
       // (legit only changes whether the camera interpolates the visible turn).
-      rot::snap(s.self.yaw, wcPitch_);
+      float yaw = s.self.yaw, pitch = -45.f;
+      if (m.enumVal("diagonal-pearl-catch-mode") == "Trajectory") intercept(s, yaw, pitch);
+      float cap = m.fval("diagonal-pearl-catch-max-yaw-delta");
+      yaw = s.self.yaw + std::clamp(wrapDegrees(yaw - s.self.yaw), -cap, cap);
+      rot::snap(yaw, pitch);
       g.useItem();
+      if (silent) rot::snap(s.self.yaw, s.self.pitch);
       wc_.back(g, s.self);
       pearl_.back(g, s.self);
       m.setEnabled(false);
@@ -707,6 +690,16 @@ REGISTER_BEHAVIOR(DiagonalPearlCatchB, "diagonal-pearl-catch");
 namespace {
 struct FastPearlCatchB : Behavior {
   Swapper swap_;
+  bool thrown_ = false; // the pearl is out, the charge comes next
+  void onEnable(Module&) override { thrown_ = false; }
+  // Legit Rotate: turn the real camera there, true once it looks that way. Else a snap.
+  static bool lookUp(Module& m, const GameSnapshot& s, float pitch) {
+    if (!m.bval("fast-pearl-catch-legit-rotate")) { rot::snap(s.self.yaw, pitch); return true; }
+    if (std::abs(pitch - s.self.pitch) < 2.f) return true;
+    float t01 = std::clamp(m.fval("fast-pearl-catch-smoothing") * .5f, .05f, 1.f);
+    rot::write(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01), rot::Prio::Combat);
+    return false;
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -720,19 +713,26 @@ struct FastPearlCatchB : Behavior {
       g.useItem();
       rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-offhand-wind-charge-angle"));
       g.useItem();
+      rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
       m.setEnabled(false);
       return;
     }
-    // a rate-limited switch retries next tick; only a genuinely missing pearl
+    // a rate-limited switch retries next tick; only a genuinely missing item
     // disables the module.
-    if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
-    if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
-    rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-pearl-angle"));
-    g.useItem();
+    const bool legit = m.bval("fast-pearl-catch-legit-rotate");
+    if (!thrown_) {
+      if (hotbarFind(s.self, "pearl") < 0 && !holdingLike(s.self, "pearl")) { m.setEnabled(false); return; }
+      if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // switch pending: retry
+      if (!lookUp(m, s, -m.fval("fast-pearl-catch-pearl-angle"))) return; // still turning
+      g.useItem();
+      if (!legit) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
+      thrown_ = true;
+    }
     if (hotbarFind(s.self, "wind_charge") < 0 && !holdingLike(s.self, "wind_charge")) { m.setEnabled(false); return; }
     if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
-    rot::snap(s.self.yaw, -m.fval("fast-pearl-catch-wind-charge-angle"));
+    if (!lookUp(m, s, -m.fval("fast-pearl-catch-wind-charge-angle"))) return;
     g.useItem(); // back-to-back: no delay between the two throws
+    if (!legit) rot::snap(s.self.yaw, s.self.pitch);
     swap_.finish(g, s.self, m.bval("fast-pearl-catch-swap-back"));
     m.setEnabled(false);
   }
@@ -882,7 +882,10 @@ namespace {
 struct ExtendedReachB : Behavior {
   uint64_t lastAttack_ = 0;
   bool active_ = false;
+  bool set_ = false; // we changed the reach
+  void onEnable(Module& m) override { active_ = rng().next01() * 100.f <= m.fval("extended-reach-chance"); }
   void onDisable(Module&) override {
+    set_ = false;
     if (Game* g = client().game()) g->setReach(3.f);
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
@@ -890,15 +893,19 @@ struct ExtendedReachB : Behavior {
     if (!s.inGame) return;
     std::string held = lower(s.self.heldName);
     bool weapon = (m.bval("extended-reach-weapons-sword") && contains(held, "sword")) ||
-                 (m.bval("extended-reach-weapons-axe") && contains(held, "axe")) ||
+                 (m.bval("extended-reach-weapons-axe") && contains(held, "_axe")) ||
                  (m.bval("extended-reach-weapons-mace") && contains(held, "mace"));
-    if (!weapon) return;
+    if (!weapon) { // put away: back to normal
+      if (set_) { g.setReach(3.f); set_ = false; }
+      return;
+    }
     const CombatShared& c = combat();
     if (c.attackAtMs != lastAttack_) { // re-roll the chance per hit
       lastAttack_ = c.attackAtMs;
       active_ = rng().next01() * 100.f <= m.fval("extended-reach-chance");
     }
     g.setReach(active_ ? 4.0f : 3.0f);
+    set_ = true;
   }
 };
 REGISTER_BEHAVIOR(ExtendedReachB, "extended-reach");

@@ -48,7 +48,8 @@ public:
   void setSprint(bool) override {}
   void dropHeld(bool) override {}
   void clickSlot(int, int, const char*) override {}
-  void setHotbar(int) override {}
+  int slot = -1; // last hotbar switch
+  void setHotbar(int s) override { slot = s; }
   void closeScreen() override {}
   void setTimer(float) override {}
   void sendChat(const std::string&) override {}
@@ -148,6 +149,17 @@ int main() {
   reset(); set("auto-drain-own", Ignore); m->enabled = false;
   mine(-1, 64, 0, "water"); check(); m->enabled = true;
   CHECK(run().empty());
+
+  // Swap Normal takes an empty bucket, never a full one
+  reset(); m->find("auto-drain-swap")->i = 1;
+  s.self.heldName = "diamond_sword";
+  s.self.hotbar[1].itemName = "minecraft:water_bucket"; s.self.hotbar[1].empty = false;
+  put(-1, 64, 0, "water"); world.slot = -1;
+  run();
+  CHECK(world.slot == -1);
+  s.self.hotbar[2].itemName = "minecraft:bucket"; s.self.hotbar[2].empty = false;
+  run();
+  CHECK(world.slot == 2);
 
   if (failures) return 1;
   std::puts("Auto Drain checks passed");

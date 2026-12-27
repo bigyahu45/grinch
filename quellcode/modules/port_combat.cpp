@@ -202,6 +202,11 @@ inline bool pearlThreat(const GameSnapshot& s, float r) {
 // ==================================================================== Anti Action
 namespace {
 struct AntiActionB : Behavior {
+  static bool clickable(const std::string& bn) {
+    for (const char* f : {"chest", "door", "gate", "button", "lever", "barrel", "shulker_box", "table", "furnace", "smoker", "anvil", "hopper", "dispenser", "dropper", "_bed", "beacon", "brewing"})
+      if (contains(bn, f)) return true;
+    return false;
+  }
   void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
     if (!m.enabled.load() || !down || !s.inGame) return;
     Game* g = client().game();
@@ -237,9 +242,8 @@ struct AntiActionB : Behavior {
       if (m.bval("anti-action-double-glowstone") && anchor && !s.self.sneaking &&
           g->anchorChargeAt(block) > 0) { client().swallowClick(); return; }
 
-      // place-glowstone: glowstone belongs on anchors only; block placements into
-      // replaceable cover (grass/snow/water) otherwise.
-      if (m.bval("anti-action-place-glowstone") && (!anchor || s.self.sneaking) && replaceableBlock(bn)) {
+      // place-glowstone: glowstone belongs on anchors only. Blocks that open or switch still get the click.
+      if (m.bval("anti-action-place-glowstone") && !bn.empty() && (s.self.sneaking || (!anchor && !clickable(bn)))) {
         client().swallowClick();
         return;
       }
@@ -357,6 +361,7 @@ struct AutoShieldBreakerB : Behavior {
   void finish(Game& g, bool swapBack) {
     if (swapBack) { restore(g); return; }
     axe_.keep();
+    invSlot_ = -1; invHot_ = -1; // the axe stays where it is, also when the module goes off
     stage_ = 0; target_ = 0;
   }
   void doHit(Module& m, Game& g, const GameSnapshot& s, const EntityInfo& t) {

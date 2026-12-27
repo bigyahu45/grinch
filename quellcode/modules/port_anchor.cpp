@@ -3,6 +3,7 @@
 // Mechanics follow the deobfuscated Java: randomized delay ranges per action,
 // hotbar swap + swap-back around each step, damage-gated detonation.
 #include "modules/port_helpers.h"
+#include "modules/own_liquids.h"
 #include <cmath>
 #include <map>
 #include <set>
@@ -15,11 +16,11 @@ using namespace grinch;
     grinch::Behavior::registerBehavior(id, [] { return std::unique_ptr<grinch::Behavior>(new cls()); })
 
 // Anchor blocks we placed (feet-cell coords), for "Only Own Anchors".
-inline std::set<uint64_t>& ownAnchors() { static std::set<uint64_t> s; return s; }
+inline std::map<uint64_t, Vec3>& ownAnchors() { static std::map<uint64_t, Vec3> s; return s; }
 inline uint64_t cellKey(const Vec3& c) {
   return ((uint64_t)(uint32_t)c.x << 40) ^ ((uint64_t)(uint32_t)c.y << 20) ^ (uint64_t)(uint32_t)c.z;
 }
-inline void markOwnAnchor(const Vec3& c) { ownAnchors().insert(cellKey(c)); }
+inline void markOwnAnchor(const Vec3& c) { ownAnchors()[cellKey(c)] = c; }
 inline bool isOwnAnchor(const Vec3& c) { return ownAnchors().count(cellKey(c)) > 0; }
 // An anchor we just detonated still reads as an anchor until the server's answer
 // arrives (a ping in internal, longer in the agent modes): clicking it again with
@@ -68,6 +69,8 @@ inline void trackManualAnchors(Game& g, const GameSnapshot& s) {
   // the game may have placed it before this tick sees the click: remember where it would go
   static Vec3 aimed;
   static bool haveAimed = false;
+  for (auto it = ownAnchors().begin(); it != ownAnchors().end();) // gone: the next anchor there may be someone else's
+    it = g.blockIndexAt(it->second + Vec3(.5f, .5f, .5f), {"respawn_anchor", "minecraft:respawn_anchor"}) == -1 ? ownAnchors().erase(it) : std::next(it);
   if (!client().mouseDown(1)) haveAimed = holdingLike(s.self, "respawn_anchor") && lookPlaceCell(g, s, aimed);
   if (clickAt && haveAimed && nowMs() - clickAt < 1500 && anchorState(g, aimed) == 1) markOwnAnchor(aimed);
   if (down && !wasDown) { // fresh right click with an anchor in hand
@@ -120,8 +123,39 @@ inline bool lookPlaceCell(Game& g, const GameSnapshot& s, Vec3& out) {
   }
   return false;
 }
+// Would this anchor's blast kill us? A totem in the offhand or in the slot we explode with survives it.
+inline bool anchorKills(Game& g, const GameSnapshot& s, const Vec3& c, const std::string& explodeItem) {
+  if (contains(s.self.offhand.itemName, "totem_of_undying") || contains(explodeItem, "totem_of_undying")) return false;
+  return blastDamage(g, s, Vec3(c.x + .5f, c.y + .5f, c.z + .5f), kPowerAnchor, blastSelf(s)) >= s.self.health + s.self.absorption;
+}
+inline bool inUseReach(const GameSnapshot& s, const Vec3& c) {
+  return s.self.eye.distTo(Vec3(c.x + .5f, c.y + 1.f, c.z + .5f)) <= 4.5f;
+}
+inline int chargeOf(Game& g, const Vec3& c) { return g.anchorChargeAt(Vec3(c.x + .5f, c.y + .5f, c.z + .5f)); }
+// Glowstone in hand would only add a charge: change to any other slot first. False = not there yet.
+inline bool handForExplode(Game& g, const GameSnapshot& s, const void* owner) {
+  if (!holdingLike(s.self, "glowstone")) return true;
+  for (int i = 0; i < 9; i++)
+    if (!contains(s.self.hotbar[i].itemName, "glowstone")) { invq::hold(g, s.self, i, 600, owner); break; }
+  return false;
+}
 // Right-click a block cell center on its top face (anchor charge / detonate / cart steps).
 inline void useOnTop(Game& g, const Vec3& c) { g.useItemOn(Vec3(c.x + .5f, c.y + 1.f, c.z + .5f), c, 1); }
+
+// Somebody else's pearl? One that first showed up at our own eye is ours.
+inline bool enemyPearl(const GameSnapshot& s, const EntityInfo& e) {
+  static std::map<uint64_t, bool> own;
+  if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) return false;
+  auto it = own.find(e.handle);
+  if (it == own.end()) {
+    float mine = s.self.eye.distTo(e.pos), theirs = 1e9f;
+    for (auto& p : s.entities)
+      if (p.kind == EntKind::Player) theirs = std::min(theirs, Vec3(p.pos.x, p.pos.y + p.size.y * .9f, p.pos.z).distTo(e.pos));
+    if (own.size() > 64) own.clear();
+    it = own.emplace(e.handle, e.ageTicks < 5 && mine < 5.f && mine < theirs).first;
+  }
+  return !it->second;
+}
 
 // Swap helper: switch to a hotbar item through the shared inventory manager, so
 // modules take turns on the hotbar instead of fighting over it (the reference's
@@ -174,7 +208,7 @@ struct AnchorPlacerB : Behavior {
     if (!s.inGame || client().gameplayPaused()) return;
     if (!delay_.elapsed(rangeMs(m, "anchor-placer-delay"))) return;
     Vec3 cell;
-    if (!lookPlaceCell(g, s, cell)) return; // where your crosshair lands (reference: the crosshair block)
+    if (!lookPlaceCell(g, s, cell) || cellHasPlayer(s, cell)) return; // where your crosshair lands (reference: the crosshair block)
     Swapper sw;
     if (m.enumVal("anchor-placer-swap") == "Swap") {
       if (!sw.swapTo(g, s.self, "respawn_anchor")) return;
@@ -234,15 +268,17 @@ struct AnchorExploderB : Behavior {
       for (auto& c : ringCells(base, 3)) {
         if (!anchorAt(g, c)) continue;
         if (m.bval("anchor-exploder-only-own-anchors") && !isOwnAnchor(c)) continue;
+        if (!inUseReach(s, c)) continue;
         anchor_ = c; phase_ = Charge; step_.reset();
         if (grinchDebugOn()) dlogf("exploder: found anchor %.0f %.0f %.0f", c.x, c.y, c.z);
         return;
       }
       return;
     }
+    if (!inUseReach(s, anchor_)) { phase_ = Idle; return; } // walked away
     if (phase_ == Charge) {
       { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
-      if (m.bval("anchor-exploder-glowstone")) {
+      if (m.bval("anchor-exploder-glowstone") && chargeOf(g, anchor_) <= 0) { // one charge is enough
         Swapper sw;
         if (m.enumVal("anchor-exploder-glowstone-swap") == "Swap") {
           if (!sw.swapTo(g, s.self, "glowstone")) {
@@ -266,10 +302,14 @@ struct AnchorExploderB : Behavior {
       if (t && t->hurtTime > 0) return; // enemy still invulnerable, hold fire
     }
     if (!m.bval("anchor-exploder-explode")) { phase_ = Idle; return; }
+    if (chargeOf(g, anchor_) == 0) { phase_ = Idle; return; } // nothing to explode yet
     {
       Swapper sw;
       int slot = (int)m.fval("anchor-exploder-explode-slot") - 1;
-      if (m.enumVal("anchor-exploder-explode-swap") == "Swap" && slot >= 0 && slot < 9 && slot != s.self.hotbarIndex) {
+      bool swap = m.enumVal("anchor-exploder-explode-swap") == "Swap" && slot >= 0 && slot < 9;
+      if (anchorKills(g, s, anchor_, swap ? s.self.hotbar[slot].itemName : s.self.heldName)) return; // hold until we are safe
+      if (!swap && holdingLike(s.self, "glowstone")) return; // would only add a charge
+      if (swap && slot != s.self.hotbarIndex) {
         sw.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
         if (!invq::hold(g, s.self, slot)) return; // switch pending: retry next tick
       }
@@ -291,60 +331,93 @@ struct AnchorMacroB : Behavior {
   Timer step_;
   enum Phase { Idle, Place, Charge, Boom } phase_ = Idle;
   Vec3 anchor_;
-  int prevSlot_ = -1;
+  bool byKey_ = false; // this one was started with Place Bind
   void onEnable(Module&) override { phase_ = Idle; step_.reset(); }
+  // the anchor under the crosshair
+  static bool lookAnchor(Game& g, const GameSnapshot& s, Vec3& out) {
+    Vec3 dir = mcLookDir(s.self.yaw, s.self.pitch), prev(0, 1e9f, 0);
+    for (float t = 0.05f; t <= 4.5f; t += 0.05f) {
+      Vec3 c = blockCoord(s.self.eye + dir * t);
+      if (c.x == prev.x && c.y == prev.y && c.z == prev.z) continue;
+      prev = c;
+      if (solidAt(g, c)) { out = c; return anchorAt(g, c); }
+    }
+    return false;
+  }
+  // Item for a step. None: waits until you hold it; Swap / Silent: switches to it.
+  // 1 ready, 0 not yet, -1 there is none
+  static int ready(Module& m, Game& g, const GameSnapshot& s, const char* setting, const char* item, Swapper& sw) {
+    if (m.enumVal(setting) == "None") return holdingLike(s.self, item) ? 1 : 0;
+    if (hotbarFind(s.self, item) < 0) return -1;
+    return sw.swapTo(g, s.self, item) ? 1 : 0;
+  }
+  static void finish(Module& m, Game& g, const GameSnapshot& s, const char* setting, const char* backSetting, Swapper& sw) {
+    sw.finish(g, s.self, m.enumVal(setting) == "Silent" || m.bval(backSetting)); // Silent: back in the same tick
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
+    trackManualAnchors(g, s);
     int bind = m.kval("anchor-macro-place-bind");
-    bool wantPlace = m.bval("anchor-macro-place") &&
-                    (bind == 0 ? true : place_.pressed(bind));
+    bool pressed = bind && place_.pressed(bind);
     if (phase_ == Idle) {
-      if (!wantPlace) return;
       Vec3 cell;
-      if (!lookPlaceCell(g, s, cell)) return;
-      anchor_ = cell;
+      if (lookAnchor(g, s, cell)) { // one that stands already: charge and explode it
+        if (m.bval("anchor-macro-only-own-anchors") && !isOwnAnchor(cell)) return;
+        if (chargeOf(g, cell) > 0) phase_ = Boom;
+        else if (m.bval("anchor-macro-glowstone") && !m.bval("anchor-macro-only-on-place-bind")) phase_ = Charge;
+        else return;
+        anchor_ = cell; byKey_ = false; step_.reset();
+        return;
+      }
+      if (!m.bval("anchor-macro-place") || !(bind == 0 || pressed)) return;
+      if (!lookPlaceCell(g, s, cell) || cellHasPlayer(s, cell)) return;
+      anchor_ = cell; byKey_ = pressed;
       phase_ = Place; step_.reset();
     }
     if (!step_.elapsed(rangeMs(m, "anchor-macro-delay"))) return;
     if (phase_ == Place) {
       Swapper sw;
-      if (m.enumVal("anchor-macro-place-swap") == "Swap") {
-        if (hotbarFind(s.self, "respawn_anchor") < 0) { phase_ = Idle; return; }
-        if (!sw.swapTo(g, s.self, "respawn_anchor")) return; // switch pending: retry
-      } else if (!holdingLike(s.self, "respawn_anchor")) { phase_ = Idle; return; }
-      if (placeAt(g, anchor_)) {
-        markOwnAnchor(anchor_);
-        sw.finish(g, s.self, m.bval("anchor-macro-place-swap-back"));
-        phase_ = Charge; step_.reset();
-      } else phase_ = Idle;
+      int r = ready(m, g, s, "anchor-macro-place-swap", "respawn_anchor", sw);
+      if (r < 0 || (r == 0 && m.enumVal("anchor-macro-place-swap") == "None")) { phase_ = Idle; return; }
+      if (r == 0) return; // switch pending: retry
+      bool placed = placeAt(g, anchor_);
+      if (placed) markOwnAnchor(anchor_);
+      finish(m, g, s, "anchor-macro-place-swap", "anchor-macro-place-swap-back", sw);
+      phase_ = placed ? Charge : Idle; step_.reset();
       return;
     }
+    // you have to change the item yourself with None, or never do: give up after a while
+    if (step_.elapsed(3000) || !inUseReach(s, anchor_)) { phase_ = Idle; return; }
+    { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
     if (phase_ == Charge) {
-      { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
-      if (m.bval("anchor-macro-glowstone")) {
+      if (m.bval("anchor-macro-glowstone") && chargeOf(g, anchor_) <= 0) {
         Swapper sw;
-        if (m.enumVal("anchor-macro-glowstone-swap") == "Swap") {
-          if (hotbarFind(s.self, "glowstone") < 0) { phase_ = Idle; return; }
-          if (!sw.swapTo(g, s.self, "glowstone")) return; // switch pending: retry
-        }
+        int r = ready(m, g, s, "anchor-macro-glowstone-swap", "glowstone", sw);
+        if (r < 0) { phase_ = Idle; return; }
+        if (r == 0) return;
         useOnTop(g, anchor_);
-        sw.finish(g, s.self, m.bval("anchor-macro-glowstone-swap-back"));
+        finish(m, g, s, "anchor-macro-glowstone-swap", "anchor-macro-glowstone-swap-back", sw);
       }
       phase_ = Boom; step_.reset();
       return;
     }
-    { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
     if (m.bval("anchor-macro-explode")) {
+      if (chargeOf(g, anchor_) == 0) { phase_ = Idle; return; } // nothing to explode
       Swapper sw;
       int slot = (int)m.fval("anchor-macro-explode-slot") - 1;
-      if (m.enumVal("anchor-macro-explode-swap") == "Swap" && slot >= 0 && slot < 9 && slot != s.self.hotbarIndex) {
+      bool swap = m.enumVal("anchor-macro-explode-swap") != "None" && slot >= 0 && slot < 9;
+      const std::string& item = swap ? s.self.hotbar[slot].itemName : s.self.heldName;
+      if (contains(item, "glowstone")) return; // would only add a charge
+      // your own key press decides for itself, the automatic part never kills you
+      if (!byKey_ && anchorKills(g, s, anchor_, item)) return;
+      if (swap && slot != s.self.hotbarIndex) {
         sw.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
         if (!invq::hold(g, s.self, slot)) return; // switch pending: retry next tick
       }
       useOnTop(g, anchor_);
       markExploded(anchor_);
-      sw.finish(g, s.self, m.bval("anchor-macro-explode-swap-back"));
+      finish(m, g, s, "anchor-macro-explode-swap", "anchor-macro-explode-swap-back", sw);
     }
     phase_ = Idle; step_.reset();
   }
@@ -375,14 +448,14 @@ struct AutoAnchorB : Behavior {
       if (!step_.elapsed(rangeMs(m, "auto-anchor-place-delay"))) return;
       if (m.bval("auto-anchor-only-existing")) { // reuse an anchor already at their feet
         for (auto& c : ringCells(t->pos, 1))
-          if (anchorAt(g, c)) { anchor_ = c; phase_ = Charge; step_.reset(); return; }
+          if (anchorAt(g, c) && inUseReach(s, c)) { anchor_ = c; phase_ = Charge; step_.reset(); return; }
         return;
       }
       // pick the adjacent cell with the best damage / self-damage trade
       Vec3 best{}; float bestDmg = -1.f;
       for (auto& c : ringCells(t->pos, 1)) {
         PlaceTarget tmp;
-        if (!airAt(g, c) || cellHasPlayer(s, c) || !placeVia(g, c, tmp)) continue;
+        if (!airAt(g, c) || cellHasPlayer(s, c) || !inUseReach(s, c) || !placeVia(g, c, tmp)) continue;
         Vec3 ctr(c.x + .5f, c.y + .5f, c.z + .5f);
         float dmg = blastDamage(g, s, ctr, kPowerAnchor, blastTarget(*t));
         float self = blastDamage(g, s, ctr, kPowerAnchor, blastSelf(s));
@@ -431,7 +504,7 @@ struct AutoAnchorB : Behavior {
       if (hotbarFind(s.self, blk) < 0 && !holdingLike(s.self, blk)) { phase_ = Charge; return; }
       if (!coverPlaceable(g, cover_, anchor_)) { phase_ = Charge; return; }
       if (!sw.swapTo(g, s.self, blk) && !holdingLike(s.self, blk)) return; // switch pending: retry
-      if (placeAt(g, cover_)) markOwnAnchor(cover_);
+      placeAt(g, cover_);
       sw.finish(g, s.self, m.bval("auto-anchor-swap-back"));
       phase_ = Charge; step_.reset();
       return;
@@ -460,6 +533,8 @@ struct AutoAnchorB : Behavior {
                                   blastSelf(s));
       if (m.bval("auto-anchor-anti-suicide") && self >= s.self.health + s.self.absorption) return;
       if (t->hurtTime > 0) return; // damage tick
+      if (!inUseReach(s, anchor_)) { phase_ = Idle; return; }
+      if (!handForExplode(g, s, this)) return; // Swap Back off leaves the glowstone in hand
       useOnTop(g, anchor_);
       markExploded(anchor_);
       phase_ = Idle; step_.reset();
@@ -680,7 +755,7 @@ struct AnchorPearlCatchB : Behavior {
       if (!p || p->dead) {
         p = nullptr;
         for (auto& e : s.entities) {
-          if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+          if (!enemyPearl(s, e)) continue;
           if (distTo(s, e) > m.fval("anchor-pearl-catch-scan-range")) continue;
           pearl_ = e.handle; p = &e; break;
         }
@@ -693,7 +768,7 @@ struct AnchorPearlCatchB : Behavior {
       if (!hit) return;
       if (s.self.pos.distTo(landing_) > m.fval("anchor-pearl-catch-scan-range")) return;
       anchor_ = blockCoord(landing_ + Vec3(0, .05f, 0)); // the hit point lies exactly on the floor
-      if (!airAt(g, anchor_)) return;
+      if (!airAt(g, anchor_) || !inUseReach(s, anchor_)) return;
       float dmg = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastPoint(landing_));
       if (dmg < m.fval("anchor-pearl-catch-min-damage")) return;
       float self = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastSelf(s));
@@ -735,7 +810,7 @@ struct AnchorPearlCatchB : Behavior {
       if (hotbarFind(s.self, blk) < 0 && !holdingLike(s.self, blk)) { phase_ = Charge; return; }
       if (!coverPlaceable(g, cover_, anchor_)) { phase_ = Charge; return; }
       if (!sw.swapTo(g, s.self, blk) && !holdingLike(s.self, blk)) return; // switch pending: retry
-      if (placeAt(g, cover_)) markOwnAnchor(cover_);
+      placeAt(g, cover_);
       sw.finish(g, s.self, m.bval("anchor-pearl-catch-swap-back"));
       phase_ = Charge; step_.reset();
       return;
@@ -761,6 +836,10 @@ struct AnchorPearlCatchB : Behavior {
       { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; pearl_ = 0; return; } }
       float self = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastSelf(s));
       if (m.bval("anchor-pearl-catch-anti-suicide") && self >= s.self.health) return;
+      if (m.bval("anchor-pearl-catch-damage-tick")) // whoever landed there cannot be hurt yet
+        for (auto& e : s.entities)
+          if (e.kind == EntKind::Player && !e.dead && e.hurtTime > 0 && isEnemyOf(s, e, false) && e.pos.distTo(landing_) < 3.f) return;
+      if (!handForExplode(g, s, this)) return; // Swap Back off leaves the glowstone in hand
       useOnTop(g, anchor_);
       markExploded(anchor_);
       phase_ = Idle; pearl_ = 0;
@@ -795,9 +874,24 @@ struct AutoCrystalB : Behavior {
   Timer step_;
   enum Phase { Idle, Place, Break } phase_ = Idle;
   Vec3 crystal_;
+  bool switch_ = false; // Switch: crystals in hand once after enabling
+  void onEnable(Module& m) override { phase_ = Idle; switch_ = m.bval("auto-crystal-switch"); }
+  void onDisable(Module& m) override { // Always Break Last: the crystal under the crosshair still goes
+    Game* g = client().game();
+    if (!g || !m.bval("auto-crystal-always-break-last")) return;
+    const GameSnapshot& s = client().snap();
+    const EntityInfo* c = byHandle(s, g->crosshairEntity());
+    if (s.inGame && c && c->kind == EntKind::Crystal && !c->dead) { g->attack(c->handle); registerAttack(c->handle); }
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
+    if (switch_) {
+      int slot = hotbarFind(s.self, "end_crystal");
+      if (slot >= 0 && !invq::hold(g, s.self, slot)) return; // switch pending
+      if (slot >= 0) invq::keep();
+      switch_ = false;
+    }
     if (m.bval("auto-crystal-pause-on-kill")) {
       for (auto& e : s.entities)
         if (e.kind == EntKind::Player && e.dead && distTo(s, e) < 8.f) return;
@@ -825,7 +919,9 @@ struct AutoCrystalB : Behavior {
           float yaw, pitch; anglesTo(s.self.eye, ctr, yaw, pitch);
           rot::snap(s.self.yaw, pitch);
         }
-        if (placeAt(g, c)) { crystal_ = c; phase_ = Break; step_.reset(); }
+        bool placed = placeAt(g, c);
+        if (m.bval("auto-crystal-head-bob")) silentRestore(s); // your view stays
+        if (placed) { crystal_ = c; phase_ = Break; step_.reset(); }
         return;
       }
       return;
@@ -833,8 +929,14 @@ struct AutoCrystalB : Behavior {
     // Break
     if (m.bval("auto-crystal-damage-tick") && t->hurtTime > 0) return;
     for (auto* c : allOf(s, EntKind::Crystal, 6.f)) {
+      const bool bob = m.bval("auto-crystal-head-bob");
+      if (bob) {
+        float yaw, pitch; anglesTo(s.self.eye, aimPoint(s, *c, true), yaw, pitch);
+        rot::snap(s.self.yaw, pitch);
+      }
       g.attack(c->handle);
       registerAttack(c->handle);
+      if (bob) silentRestore(s);
       phase_ = Idle; step_.reset();
       return;
     }
@@ -1046,19 +1148,69 @@ struct AutoObbyCrystalB : Behavior {
   uint64_t target_ = 0;
   Vec3 obby_, crystal_;
   std::vector<Vec3> cands_;
-  bool hasTarget(const GameSnapshot& s, const EntityInfo** out) {
+  Vec3 startPos_; // where the target stood when this sequence began
+  void abort(Module& m, const char* why) {
+    phase_ = Idle;
+    if (m.bval("auto-obby-crystal-debug-aborts")) client().notify(std::string("Auto Obby Crystal: ") + why);
+  }
+  static Vec3 capped(Vec3 v, float most) { float l = v.length(); return l > most ? v * (most / l) : v; }
+  // the target's position a few ticks ahead (Predict Target)
+  static Vec3 lead(Module& m, const GameSnapshot& s, const EntityInfo& t) {
+    if (!m.bval("auto-obby-crystal-predict-target")) return t.pos;
+    float ticks = m.fval("auto-obby-crystal-predict-ticks") + s.self.ping / 50.f * m.fval("auto-obby-crystal-predict-ping-bonus");
+    return t.pos + capped((t.pos - t.prevPos) * ticks, m.fval("auto-obby-crystal-predict-max-offset"));
+  }
+  static Vec3 selfLead(Module& m, const GameSnapshot& s) {
+    if (!m.bval("auto-obby-crystal-predict-self")) return s.self.pos;
+    return s.self.pos + capped((s.self.pos - s.self.prevPos) * m.fval("auto-obby-crystal-self-predict-ticks"),
+                               m.fval("auto-obby-crystal-self-predict-max-offset"));
+  }
+  // Path Lookahead: does the target walk into this cell within that many ticks?
+  static bool inPath(const EntityInfo& t, const Vec3& c, int ticks) {
+    Vec3 v = t.pos - t.prevPos;
+    if (Vec3(v.x, 0, v.z).length() < 0.03f) return false;
+    for (int i = 1; i <= ticks; i++) {
+      Vec3 p = t.pos + v * (float)i;
+      float hw = t.size.x * .5f;
+      if (p.x + hw > c.x && p.x - hw < c.x + 1.f && p.z + hw > c.z && p.z - hw < c.z + 1.f && p.y + t.size.y > c.y && p.y < c.y + 1.f) return true;
+    }
+    return false;
+  }
+  // Momentum Mode: how well a blast at ctr pushes the target the wanted way, -1..1
+  static float momentum(const std::string& mode, Game& g, const GameSnapshot& s, const EntityInfo& t, const Vec3& ctr) {
+    if (mode == "None") return 0.f;
+    Vec3 cell = blockCoord(t.pos), want;
+    if (mode == "Away From Self") want = t.pos - s.self.pos;
+    else if (mode == "Toward Center") want = Vec3(cell.x + .5f, 0, cell.z + .5f) - t.pos;
+    else { // the closest one-block hole around them
+      float best = 1e9f;
+      for (int dx = -3; dx <= 3; dx++)
+        for (int dz = -3; dz <= 3; dz++) {
+          Vec3 h(cell.x + dx, cell.y - 1, cell.z + dz);
+          if (!airAt(g, h) || !solidAt(g, h + Vec3(1, 0, 0)) || !solidAt(g, h + Vec3(-1, 0, 0)) ||
+              !solidAt(g, h + Vec3(0, 0, 1)) || !solidAt(g, h + Vec3(0, 0, -1))) continue;
+          Vec3 d(h.x + .5f - t.pos.x, 0, h.z + .5f - t.pos.z);
+          if (d.length() < best) { best = d.length(); want = d; }
+        }
+    }
+    want.y = 0;
+    Vec3 push(t.pos.x - ctr.x, 0, t.pos.z - ctr.z);
+    if (want.length() < 0.05f || push.length() < 0.05f) return 0.f;
+    return want.normalized().dot(push.normalized());
+  }
+  bool hasTarget(Module& m, const GameSnapshot& s, const EntityInfo** out) {
     const EntityInfo* t = byHandle(s, target_);
-    if (t && !t->dead && isEnemyOf(s, *t, false) && distTo(s, *t) <= 12.f) { *out = t; return true; }
-    const EntityInfo* nt = playerTarget(s, 12.f);
+    if (t && !t->dead && isEnemyOf(s, *t, false) && distTo(s, *t) <= m.fval("auto-obby-crystal-max-target-distance")) { *out = t; return true; }
+    const EntityInfo* nt = playerTarget(s, std::min(m.fval("auto-obby-crystal-target-range"), m.fval("auto-obby-crystal-max-target-distance")));
     if (nt) { target_ = nt->handle; *out = nt; return true; }
     return false;
   }
-  void onEnable(Module&) override { phase_ = Idle; first_.reset(); }
+  void onEnable(Module&) override { phase_ = Idle; target_ = 0; first_.reset(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     const EntityInfo* t = nullptr;
-    if (!hasTarget(s, &t)) { phase_ = Idle; return; }
+    if (!hasTarget(m, s, &t)) { if (phase_ != Idle) abort(m, "no target in range"); return; }
     // candidate search (also feeds the render pass)
     cands_.clear();
     float minDmg = m.fval("auto-obby-crystal-min-damage");
@@ -1074,17 +1226,14 @@ struct AutoObbyCrystalB : Behavior {
         if (!existing && (!airAt(g, below) || cellHasPlayer(s, below) || !placeVia(g, below, tmp))) continue;
         if (cellHasPlayer(s, c) || cellHasPlayer(s, Vec3(c.x, c.y + 1, c.z))) continue; // no room for the crystal
         Vec3 ctr(c.x + .5f, c.y + .5f, c.z + .5f);
-        // lead moving targets
-        Vec3 tp = t->pos;
-        if (m.bval("auto-obby-crystal-predict-target")) {
-          Vec3 v = t->pos - t->prevPos;
-          float lead = std::min(m.fval("auto-obby-crystal-predict-max-offset"),
-                               (v * m.fval("auto-obby-crystal-predict-ticks")).length() + s.self.ping / 50.f);
-          (void)lead;
-          tp = t->pos + v * m.fval("auto-obby-crystal-predict-ticks");
-        }
+        if (!existing && inPath(*t, below, (int)m.fval("auto-obby-crystal-path-lookahead"))) continue;
+        if (!inUseReach(s, below)) continue;
+        EntityInfo cr; // the crystal has to be hittable afterwards
+        cr.pos = Vec3(c.x + .5f, c.y, c.z + .5f); cr.size = Vec2(2.f, 2.f);
+        if (m.enumVal("auto-obby-crystal-break-mode") != "Manual" && AutoHitCrystalB::boxDist(s, cr) > m.fval("auto-obby-crystal-reach")) continue;
+        Vec3 tp = lead(m, s, *t), sp = selfLead(m, s);
         float dmg = blastDamage(g, s, ctr, kPowerCrystal, blastTarget(*t, &tp));
-        float self = blastDamage(g, s, ctr, kPowerCrystal, blastSelf(s));
+        float self = blastDamage(g, s, ctr, kPowerCrystal, blastSelf(s, &sp));
         if (dmg < minDmg || self > maxSelf) continue;
         if (m.bval("auto-obby-crystal-anti-suicide") && self >= s.self.health + s.self.absorption) continue;
         cands_.push_back(c);
@@ -1104,10 +1253,12 @@ struct AutoObbyCrystalB : Behavior {
         if (m.bval("auto-obby-crystal-prefer-existing-obby") && obbyAt(g, Vec3(c.x, c.y - 1, c.z))) score += 1.f;
         score -= m.fval("auto-obby-crystal-yaw-change-weight") *
                  std::min(std::abs(wrapDegrees(anglesYaw(s, ctr) - s.self.yaw)), m.fval("auto-obby-crystal-yaw-change-cap"));
+        score += m.fval("auto-obby-crystal-momentum-weight") * 2.f * momentum(m.enumVal("auto-obby-crystal-momentum-mode"), g, s, *t, ctr);
         if (score > bestScore) { bestScore = score; best = c; }
       }
       obby_ = Vec3(best.x, best.y - 1, best.z);
       crystal_ = best;
+      startPos_ = t->pos;
       if (obbyAt(g, obby_)) { phase_ = PlaceCrystal; } // existing obby: skip straight to the crystal
       else if (m.bval("auto-obby-crystal-only-existing-obby")) return;
       else phase_ = PlaceObby;
@@ -1117,12 +1268,12 @@ struct AutoObbyCrystalB : Behavior {
     case PlaceObby: {
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-place-delay"))) return;
       // mid-sequence aborts: target ran
-      const EntityInfo* tt = byHandle(s, target_);
-      if (!tt || tt->pos.distTo(t->pos) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { phase_ = Idle; return; }
+      if (t->pos.distTo(startPos_) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { abort(m, "obsidian: target moved away"); return; }
       if (!airAt(g, obby_)) { phase_ = PlaceCrystal; return; }
       Swapper sw;
-      if (hotbarFind(s.self, "obsidian") < 0 && !holdingLike(s.self, "obsidian")) { phase_ = Idle; return; }
+      if (hotbarFind(s.self, "obsidian") < 0 && !holdingLike(s.self, "obsidian")) { abort(m, "obsidian: none in the hotbar"); return; }
       if (!sw.swapTo(g, s.self, "obsidian") && !holdingLike(s.self, "obsidian")) return; // switch pending: retry
+      if (!m.bval("auto-obby-crystal-fast-swap") && !holdingLike(s.self, "obsidian")) return; // place on the next tick
       bool silent = m.bval("auto-obby-crystal-rotate-silently");
       if (silent) { // aimed for the click only; the camera is put back right after
         float yaw, pitch; anglesTo(s.self.eye, Vec3(obby_.x + .5f, obby_.y + 1.f, obby_.z + .5f), yaw, pitch);
@@ -1139,10 +1290,14 @@ struct AutoObbyCrystalB : Behavior {
     }
     case PlaceCrystal: {
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-place-delay"))) return;
-      if (!obbyAt(g, obby_) || !airAt(g, crystal_)) { phase_ = Idle; return; }
+      if (!obbyAt(g, obby_) || !airAt(g, crystal_)) { abort(m, "crystal: the spot is gone"); return; }
+      if (t->pos.distTo(startPos_) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { abort(m, "crystal: target moved away"); return; }
+      Vec3 at(crystal_.x + .5f, crystal_.y + .5f, crystal_.z + .5f), tp = lead(m, s, *t);
+      if (blastDamage(g, s, at, kPowerCrystal, blastTarget(*t, &tp)) < minDmg * m.fval("auto-obby-crystal-mid-sequence-damage-tolerance")) { abort(m, "crystal: too little damage now"); return; }
       Swapper sw;
-      if (hotbarFind(s.self, "end_crystal") < 0 && !holdingLike(s.self, "end_crystal")) { phase_ = Idle; return; }
+      if (hotbarFind(s.self, "end_crystal") < 0 && !holdingLike(s.self, "end_crystal")) { abort(m, "crystal: none in the hotbar"); return; }
       if (!sw.swapTo(g, s.self, "end_crystal") && !holdingLike(s.self, "end_crystal")) return; // switch pending: retry
+      if (!m.bval("auto-obby-crystal-fast-swap") && !holdingLike(s.self, "end_crystal")) return; // place on the next tick
       bool silent = m.bval("auto-obby-crystal-rotate-silently");
       if (silent) { // aimed for the click only; the camera is put back right after
         float yaw, pitch; anglesTo(s.self.eye, Vec3(obby_.x + .5f, obby_.y + 1.f, obby_.z + .5f), yaw, pitch);
@@ -1164,7 +1319,7 @@ struct AutoObbyCrystalB : Behavior {
       if (bm == "Manual") return;
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay"))) return;
       for (auto* c : allOf(s, EntKind::Crystal, 6.f)) {
-        if (s.self.eye.distTo(c->pos) > m.fval("auto-obby-crystal-reach") + 1.5f) continue;
+        if (AutoHitCrystalB::boxDist(s, *c) > m.fval("auto-obby-crystal-reach")) continue;
         if (bm == "SwapAttack") {
           Swapper sw;
           if (!sw.swapTo(g, s.self, "sword") && !sw.swapTo(g, s.self, "axe")) break;
@@ -1181,7 +1336,7 @@ struct AutoObbyCrystalB : Behavior {
         return;
       }
       // no crystal yet: keep waiting a break-delay cycle before re-searching
-      if (step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay") * 4)) { phase_ = Idle; }
+      if (step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay") * 4 + 200)) abort(m, "break: no crystal in reach");
       return;
     }
     }
@@ -1264,11 +1419,41 @@ namespace {
 struct AutoCartB : Behavior {
   KeyEdge trigger_, overload_;
   Timer step_, odelay_;
-  int stage_ = 0; // 0 idle, 1 placed, 2 swapped back
+  int stage_ = 0; // 0 idle, 1 placed
+  bool aimed_ = false; Vec3 aim_; // where the drawn bow would hit, for the highlight
+  uint64_t bowBackAt_ = 0;
   uint64_t drawnAt_ = 0, want_ = 0; // bow drawn since, placing until
   Vec3 spot_;
   int stacked_ = 0;
-  void onEnable(Module&) override { stage_ = 0; stacked_ = 0; drawnAt_ = want_ = 0; }
+  void onEnable(Module&) override { stage_ = 0; stacked_ = 0; drawnAt_ = want_ = bowBackAt_ = 0; aimed_ = false; }
+  static float bowPower(float charge) { return charge * charge + charge * 2.f; } // blocks per tick
+  // does an arrow shot like this pass through p?
+  static bool arrowHits(const Vec3& eye, float yaw, float pitch, float power, const Vec3& p) {
+    Vec3 a = eye - Vec3(0, .1f, 0), v = mcLookDir(yaw, pitch) * power;
+    for (int i = 0; i < 60; i++) {
+      Vec3 b = a + v, ab = b - a;
+      float t = std::clamp((p - a).dot(ab) / std::max(1e-6f, ab.dot(ab)), 0.f, 1.f);
+      if ((a + ab * t).distTo(p) < .45f) return true;
+      a = b; v = v * .99f; v.y -= .05f;
+    }
+    return false;
+  }
+  // Auto Hit Placed: with the bow drawn, turn it onto the closest TNT cart (Silent Aim off) and let
+  // go once it is charged and would hit. A bow shoots where you look, so Silent Aim cannot turn it.
+  void hitPlaced(Module& m, Game& g, const GameSnapshot& s, float charge) {
+    const EntityInfo* cart = findNamed(s, "tnt_minecart", m.fval("auto-cart-auto-hit-range"));
+    if (!cart) return;
+    const Vec3 at = cart->pos + Vec3(0, .35f, 0);
+    if (rayBlocked(g, s.self.eye, at)) return;
+    const float power = bowPower(charge);
+    if (!m.bval("auto-cart-silent-aim")) {
+      float yaw, pitch; anglesTo(s.self.eye, at, yaw, pitch);
+      for (float up = 0.f; up <= 45.f; up += .5f)
+        if (arrowHits(s.self.eye, yaw, pitch - up, power, at)) { rot::write(yaw, pitch - up, rot::Prio::Combat); break; }
+    }
+    if (charge * 20.f >= m.fval("auto-cart-auto-hit-min-charge") && arrowHits(s.self.eye, s.self.yaw, s.self.pitch, power, at))
+      g.setKey(keys::K_MOUSE_RIGHT, false);
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -1281,12 +1466,17 @@ struct AutoCartB : Behavior {
     if (drawing && !drawnAt_) drawnAt_ = nowMs();
     float charge = drawnAt_ ? std::min(1.f, (nowMs() - drawnAt_) / 1000.f) : 0.f;
     bool shot = !drawing && drawnAt_ && holdingBow(s) && charge * 20.f >= m.fval("auto-cart-min-charge");
+    aimed_ = false;
+    if (drawing && m.enumVal("auto-cart-place-mode") == "Trajectory") {
+      Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * bowPower(charge), 0.05f, 0.f, 100, &aimed_);
+      aim_ = blockCoord(land + Vec3(0, .05f, 0));
+    } else if (drawing) aimed_ = lookPlaceCell(g, s, aim_);
+    if (drawing && m.bval("auto-cart-auto-hit-placed")) hitPlaced(m, g, s, charge);
     if (!drawing) drawnAt_ = 0;
     if (((shot && m.bval("auto-cart-on-bow-shot")) || trig || (hold && stage_ == 0)) && !want_) {
       bool ok = false;
       if (m.enumVal("auto-cart-place-mode") == "Trajectory" && shot) {
-        float power = (charge * charge + charge * 2.f) / 3.f * 3.f;
-        Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * power, 0.05f, 0.f, 100, &ok);
+        Vec3 land = simulateLanding(s.self.eye, mcLookDir(s.self.yaw, s.self.pitch) * bowPower(charge), 0.05f, 0.f, 100, &ok);
         spot_ = blockCoord(land + Vec3(0, .05f, 0));
       } else ok = lookPlaceCell(g, s, spot_);
       // rails need a floor and an arm's length
@@ -1299,43 +1489,31 @@ struct AutoCartB : Behavior {
       if (nowMs() > want_ || !airAt(g, spot_)) want_ = 0;
       else if (placeRailCart(g, s.self, spot_, 0)) {
         // the shared hold remembers the pre-rail slot: release() puts the bow back
-        if (m.bval("auto-cart-switch-back-to-bow")) invq::release(g, s.self);
-        else invq::keep();
-        stage_ = 1; want_ = 0; step_.reset();
+        if (!m.bval("auto-cart-switch-back-to-bow")) invq::keep();
+        else bowBackAt_ = nowMs() + (uint64_t)(m.fval("auto-cart-bow-back-delay") * 50.f);
+        stage_ = 1; stacked_ = 1; want_ = 0; step_.reset(); odelay_.reset();
       }
     }
-    // overload stacking
-    if (hold && stage_ == 1 && odelay_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) {
-      if (airAt(g, spot_)) {
+    if (bowBackAt_ && nowMs() >= bowBackAt_) { invq::release(g, s.self); bowBackAt_ = 0; }
+    // overload: more carts onto the same rail while the bind is held
+    if (stage_ == 1 && !want_) {
+      if (!contains(itemAt(g, spot_), "rail") || (!hold && step_.elapsed(3000))) stage_ = 0; // blown up, or done with it
+      else if (hold && stacked_ < (int)m.fval("auto-cart-overload") && odelay_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) {
         Swapper cart;
         if (cart.swapTo(g, s.self, "tnt_minecart") || holdingLike(s.self, "tnt_minecart")) {
           useOnTop(g, spot_);
           stacked_++;
-          if (stacked_ >= (int)m.fval("auto-cart-overload")) stacked_ = 0;
           odelay_.reset();
+          if (m.bval("auto-cart-switch-back-to-bow")) bowBackAt_ = nowMs();
         }
       }
     }
-    // auto-hit placed carts
-    if (!m.bval("auto-cart-auto-hit-placed")) return;
-    const EntityInfo* cart = findNamed(s, "minecart", m.fval("auto-cart-auto-hit-range"));
-    if (!cart) return;
-    if (s.self.eye.distTo(cart->pos) > 3.5f) return; // a hit from further away does nothing
-    if (!step_.elapsed(rangeMs(m, "auto-cart-overload-delay"))) return;
-    Vec3 p = aimPoint(s, *cart, true);
-    float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
-    bool silent = m.bval("auto-cart-silent-aim");
-    if (silent && !silentFovOk(s, yaw, m.fval("auto-cart-silent-aim-fov"))) return; // outside the Silent Aim FOV: not this tick
-    aimAction(yaw, pitch);
-    g.attack(cart->handle);
-    registerAttack(cart->handle);
-    if (silent) silentRestore(s); // silent: the camera never moved
-    step_.reset();
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !m.bval("auto-cart-render-path") || stage_ != 1) return;
+    if (!m.enabled.load() || !m.bval("auto-cart-render-path") || (stage_ != 1 && !aimed_)) return;
     Vec2 a;
-    if (w2s(s, Vec3(spot_.x + .5f, spot_.y + .5f, spot_.z + .5f), a)) {
+    const Vec3& at = aimed_ ? aim_ : spot_;
+    if (w2s(s, Vec3(at.x + .5f, at.y + .5f, at.z + .5f), a)) {
       dl.rectOutline(Vec2(a.x - 10, a.y - 10), Vec2(a.x + 10, a.y + 10), m.cval("auto-cart-render-color"), 1.5f, 3.f);
       dl.text(Vec2(a.x + 12, a.y - 8), "cart", m.cval("auto-cart-render-color"), 13.f);
     }
@@ -1346,19 +1524,34 @@ REGISTER_BEHAVIOR(AutoCartB, "auto-cart");
 
 namespace {
 struct CartAuraB : Behavior {
-  uint64_t target_ = 0;
+  uint64_t target_ = 0, nextHit_ = 0;
+  void onDisable(Module& m) override { if (Game* g = client().game()) sword_.finish(*g, client().snap().self, m.bval("cart-aura-swap-back")); stage_ = 0; target_ = 0; }
   Timer react_, swap_, back_;
   int stage_ = 0; // 0 idle, 1 swapped to sword, 2 hit
   Swapper sword_;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    const EntityInfo* cart = findNamed(s, "minecart", 6.f);
-    if (!cart) { target_ = 0; stage_ = 0; return; }
-    if (target_ != cart->handle) { target_ = cart->handle; react_.reset(); stage_ = 0; }
-    // acquisition FOV cone
-    float ang = s.camera().angleTo(cart->pos);
-    if (m.fval("cart-aura-target-fov") < 360.f && ang > m.fval("cart-aura-target-fov") * 0.5f) return;
+    // nearest cart inside the FOV cone and in reach
+    const float fov = m.fval("cart-aura-target-fov");
+    const EntityInfo* cart = nullptr;
+    float nd = std::max(reachLimit(), 3.f);
+    for (auto& e : s.entities) {
+      if (e.dead || e.kind == EntKind::Item || !contains(lower(e.typeName), "minecart")) continue;
+      if (e.handle != target_ && fov < 360.f && s.camera().angleTo(e.pos) > fov * 0.5f) continue;
+      float d = AutoHitCrystalB::boxDist(s, e);
+      if (e.handle == target_) d = 0.f; // finish the one we started on
+      if (AutoHitCrystalB::boxDist(s, e) <= std::max(reachLimit(), 3.f) && d <= nd) { nd = d; cart = &e; }
+    }
+    if (!cart) { // broken or gone: back to your slot
+      if (stage_ && back_.elapsed((uint64_t)m.fval("cart-aura-swap-back-delay"))) {
+        sword_.finish(g, s.self, m.bval("cart-aura-swap-back"));
+        stage_ = 0;
+      }
+      target_ = 0;
+      return;
+    }
+    if (target_ != cart->handle) { target_ = cart->handle; react_.reset(); reactMs_ = rangeMs(m, "cart-aura-reaction-delay"); if (stage_ == 2) stage_ = 1; }
     // aim starts immediately, only the attack waits for the reaction delay
     Vec3 p = aimPoint(s, *cart, true);
     if (m.bval("cart-aura-humanized-aim")) {
@@ -1367,35 +1560,36 @@ struct CartAuraB : Behavior {
     }
     float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
     rot::write(yaw, pitch, rot::Prio::Combat); // continuous lock; the manager arbitrates
-    if (stage_ == 0 && react_.elapsed(rangeMs(m, "cart-aura-reaction-delay"))) {
-      if (hotbarFind(s.self, "sword") < 0) stage_ = 2; // no sword, hit with whatever
-      else if (sword_.swapTo(g, s.self, "sword", 3600000)) { stage_ = 1; swap_.reset(); }
-      // else: switch pending, retry next tick
+    if (!react_.elapsed(reactMs_)) return;
+    if (stage_ == 0) {
+      if (hotbarFind(s.self, "sword") >= 0 && !holdingLike(s.self, "sword") && !sword_.swapTo(g, s.self, "sword", 3600000)) return; // switch pending
+      stage_ = 1; swap_.reset(); nextHit_ = 0;
+      return;
     }
-    if (stage_ == 1 && swap_.elapsed((uint64_t)m.fval("cart-aura-swap-delay"))) {
-      g.attack(cart->handle);
-      registerAttack(cart->handle);
-      stage_ = 2; back_.reset();
-    }
-    if (stage_ == 2 && back_.elapsed((uint64_t)m.fval("cart-aura-swap-back-delay"))) {
-      sword_.finish(g, s.self, m.bval("cart-aura-swap-back"));
-      stage_ = 0; react_.reset(); target_ = 0;
-    }
+    // stay on the sword until the cart is broken: swapping back after every hit left each one too weak
+    if (!swap_.elapsed((uint64_t)m.fval("cart-aura-swap-delay")) || nowMs() < nextHit_ || !atk::mayAttack(50)) return;
+    g.attack(cart->handle);
+    registerAttack(cart->handle);
+    nextHit_ = nowMs() + rangeMs(m, "cart-aura-attack-delay");
+    stage_ = 2; back_.reset();
   }
+  uint64_t reactMs_ = 0;
 };
 REGISTER_BEHAVIOR(CartAuraB, "cart-aura");
 } // namespace
 
 namespace {
 struct CartPearlCatchB : Behavior {
-  enum Phase { Idle, Place, Fire } phase_ = Idle;
+  enum Phase { Idle, Place, Ignite, Fire, Draw } phase_ = Idle;
+  bool drawing_ = false; // we hold the use key
+  void onDisable(Module&) override { if (Game* g = client().game(); g && drawing_) g->setKey(keys::K_MOUSE_RIGHT, false); drawing_ = false; phase_ = Idle; }
   Timer step_; uint64_t pearl_ = 0; Vec3 landing_, spot_;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     if (phase_ == Idle) {
       for (auto& e : s.entities) {
-        if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+        if (!enemyPearl(s, e) || distTo(s, e) > m.fval("cart-pearl-catch-scan-range")) continue;
         Vec3 v = e.pos - e.prevPos;
         bool hit = false;
         Vec3 land = simulateLanding(e.pos, v, 0.03f, 0.f, 120, &hit);
@@ -1403,8 +1597,9 @@ struct CartPearlCatchB : Behavior {
         // (TNT cart at the landing spot: only our own damage matters here)
         float self = blastDamage(g, s, land, 4.f, blastSelf(s));
         if (self > m.fval("cart-pearl-catch-max-self-damage")) continue;
+        if (blastDamage(g, s, land, 4.f, blastPoint(land)) < m.fval("cart-pearl-catch-min-damage")) continue;
         pearl_ = e.handle; landing_ = land; spot_ = blockCoord(land + Vec3(0, .05f, 0));
-        if (!airAt(g, spot_)) continue;
+        if (!airAt(g, spot_) || !inUseReach(s, spot_)) continue;
         phase_ = Place; step_.reset();
         break;
       }
@@ -1416,24 +1611,48 @@ struct CartPearlCatchB : Behavior {
       if (p && !p->dead) return; // wait for the landing
       if (!airAt(g, spot_)) { phase_ = Idle; return; }
       if (!placeRailCart(g, s.self, spot_, (int)m.fval("cart-pearl-catch-switch-delay"))) { phase_ = Idle; return; }
+      phase_ = Ignite; step_.reset();
+      return;
+    }
+    const bool xbow = m.bval("cart-pearl-catch-prefer-xbow") && hotbarFind(s.self, "crossbow") >= 0 && hotbarFind(s.self, "flint_and_steel") >= 0;
+    int bow = -1;
+    for (int i = 0; i < 9; i++) if (isId(s.self.hotbar[i].itemName, "bow")) bow = i;
+    if (phase_ != Draw && !step_.elapsed((uint64_t)(m.fval("cart-pearl-catch-switch-delay") * 50.f))) return;
+    if (phase_ == Ignite) { // the arrow only sets the cart off when it burns: a fire on our side of the rail
+      Vec3 d = s.self.pos - Vec3(spot_.x + .5f, s.self.pos.y, spot_.z + .5f), f = spot_;
+      if (std::abs(d.x) >= std::abs(d.z)) f.x += d.x > 0 ? 1.f : -1.f; else f.z += d.z > 0 ? 1.f : -1.f;
+      if (hotbarFind(s.self, "flint_and_steel") >= 0 && airAt(g, f) && solidAt(g, f + Vec3(0, -1, 0)) && !cellHasPlayer(s, f)) {
+        Swapper fs;
+        if (!fs.swapTo(g, s.self, "flint_and_steel")) return; // switch pending
+        useOnTop(g, f + Vec3(0, -1, 0));
+      }
       phase_ = Fire; step_.reset();
       return;
     }
-    if (!step_.elapsed((uint64_t)(m.fval("cart-pearl-catch-switch-delay") * 50.f))) return;
     const EntityInfo* cart = findNamed(s, "minecart", 6.f);
-    if (!cart) { phase_ = Idle; return; }
-    Vec3 p = aimPoint(s, *cart, true);
-    float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
+    if (!cart || (!xbow && bow < 0)) { stop(g, s); return; }
+    float yaw, pitch; anglesTo(s.self.eye, cart->pos + Vec3(0, .35f, 0), yaw, pitch);
     bool silent = m.bval("cart-pearl-catch-silent-aim");
     if (silent && !silentFovOk(s, yaw, m.fval("cart-pearl-catch-silent-aim-fov"))) return; // outside the Silent Aim FOV: not this tick
-    aimAction(yaw, pitch);
-    // detonate: flint & steel click on the cart when available
-    Swapper fs;
-    if (fs.swapTo(g, s.self, "flint")) useOnTop(g, blockCoord(cart->pos));
-    g.attack(cart->handle);
-    registerAttack(cart->handle);
-    if (silent) silentRestore(s); // silent: the camera never moved
-    phase_ = Idle; pearl_ = 0;
+    if (xbow) {
+      Swapper cb;
+      if (!cb.swapTo(g, s.self, "crossbow")) return; // switch pending
+      aimAction(yaw, pitch);
+      g.useItem(); // fire the charged crossbow
+      if (silent) silentRestore(s); // silent: the camera never moved
+      stop(g, s);
+      return;
+    }
+    // a bow shoots where you look when it is let go: that needs a real turn
+    if (!invq::hold(g, s.self, bow, 2000)) return;
+    rot::write(yaw, pitch, rot::Prio::Combat);
+    if (phase_ == Fire) { g.setKey(keys::K_MOUSE_RIGHT, true); drawing_ = true; phase_ = Draw; step_.reset(); return; }
+    if (step_.elapsed(700)) stop(g, s);
+  }
+  void stop(Game& g, const GameSnapshot& s) {
+    if (drawing_) g.setKey(keys::K_MOUSE_RIGHT, false); // lets the arrow go; the held slot goes back on its own
+    else invq::release(g, s.self);
+    drawing_ = false; phase_ = Idle; pearl_ = 0;
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !m.bval("cart-pearl-catch-render") || phase_ == Idle) return;
@@ -1588,16 +1807,23 @@ struct AutoSafeCartB : Behavior {
       float dmg = blastDamage(g, s, e.pos, tntCartPower(e), blastSelf(s));
       if (dmg < m.fval("auto-safe-cart-min-damage")) continue;
       if (dmg <= m.fval("auto-safe-cart-max-damage")) continue;
-      int placed = covered_.count(e.handle) ? covered_[e.handle] : 0;
+      if (!covered_.count(e.handle)) { covered_[e.handle] = 0; step_.reset(); return; } // first seen: wait Delay once
+      int placed = covered_[e.handle];
       if (placed >= (int)m.fval("auto-safe-cart-max-blocks")) continue;
       // cover the cell between the cart and us
       Vec3 cartC = blockCoord(e.pos), selfC = blockCoord(s.self.pos);
       Vec3 d = Vec3(selfC.x - cartC.x, 0, selfC.z - cartC.z);
       if (d.length() > 0.01f) d = d.normalized();
       Vec3 cell(cartC.x + (int)std::round(d.x), cartC.y, cartC.z + (int)std::round(d.z));
-      if (!airAt(g, cell)) cell = Vec3(cartC.x, cartC.y + 1, cartC.z);
+      if (!airAt(g, cell) || cellHasPlayer(s, cell)) cell = Vec3(cartC.x, cartC.y + 1, cartC.z);
       if (!airAt(g, cell)) { covered_[e.handle] = (int)m.fval("auto-safe-cart-max-blocks"); continue; }
-      const char* frags[] = {"log", "planks", "cobblestone", "obsidian"};
+      if (m.enumVal("auto-safe-cart-mode") == "Legit") { // only the spot you look at
+        Vec3 look;
+        if (!lookPlaceCell(g, s, look) || look.x != cell.x || look.y != cell.y || look.z != cell.z) continue;
+      }
+      float yaw, pitch; anglesTo(s.self.eye, cell + Vec3(.5f, .5f, .5f), yaw, pitch);
+      if (!silentFovOk(s, yaw, m.fval("auto-safe-cart-fov"))) continue;
+      const std::string swap = m.enumVal("auto-safe-cart-swap");
       const char* wants[4] = {
         m.bval("auto-safe-cart-blocks-logs") ? "log" : nullptr,
         m.bval("auto-safe-cart-blocks-planks") ? "planks" : nullptr,
@@ -1608,13 +1834,14 @@ struct AutoSafeCartB : Behavior {
       bool ok = false;
       for (auto* w : wants) {
         if (!w) continue;
-        if (sw.swapTo(g, s.self, w) || holdingLike(s.self, w)) { ok = true; break; }
+        if (holdingLike(s.self, w) || (swap != "None" && sw.swapTo(g, s.self, w))) { ok = true; break; }
       }
       if (!ok) continue;
       if (placeAt(g, cell)) {
         covered_[e.handle] = placed + 1;
         step_.reset();
       }
+      if (swap == "Silent") sw.back(g, s.self); // same tick
       return;
     }
     // prune dead carts
@@ -1643,8 +1870,7 @@ struct CobwebPlacerB : Behavior {
     Vec3 cell(0, 1e9f, 0);
     std::string mode = m.enumVal("cobweb-placer-mode");
     if (mode == "Manual") {
-      Vec3 look = mcLookDir(s.self.yaw, s.self.pitch);
-      cell = blockCoord(s.self.eye + look * 4.f);
+      if (!lookPlaceCell(g, s, cell)) return; // the free cell in front of the block you look at
     } else {
       const EntityInfo* t = playerTarget(s, m.fval("cobweb-placer-target-range"));
       if (!t) { webs_ = 0; return; }
@@ -1729,13 +1955,21 @@ struct AntiWebB : Behavior {
   Timer step_;
   bool scoop_ = false;
   Swapper sw_;
-  uint64_t giveUpAt_ = 0;
+  uint64_t giveUpAt_ = 0, scoopAt_ = 0;
+  static bool inWeb(Module& m, Game& g, const GameSnapshot& s) {
+    float hw = m.bval("anti-web-partial-webs") ? 0.3f : 0.f;
+    for (float dx : { -hw, hw }) for (float dz : { -hw, hw }) for (float dy : { 0.f, 1.f })
+      if (isId(itemAt(g, blockCoord(s.self.pos + Vec3(dx, dy, dz))), "cobweb")) return true;
+    return false;
+  }
   void done(Module& m, Game& g, const GameSnapshot& s) { scoop_ = false; sw_.finish(g, s.self, m.bval("anti-web-swap-back")); }
   void onDisable(Module&) override { if (Game* g = client().game(); g && scoop_) sw_.back(*g, client().snap().self); scoop_ = false; }
   // A bucket ignores the clicked block and aims along the player's rotation.
-  void bucket(Game& g, const GameSnapshot& s, bool legit) {
+  void bucket(Game& g, const GameSnapshot& s, bool legit, const Vec3* at = nullptr) {
     if (legit) { g.useItem(); return; }
-    aimAction(s.self.yaw, 89.9f);
+    float yaw = s.self.yaw, pitch = 89.9f;
+    if (at) anglesTo(s.self.eye, *at + Vec3(.5f, .5f, .5f), yaw, pitch);
+    aimAction(yaw, pitch);
     g.useItem();
     silentRestore(s);
   }
@@ -1745,24 +1979,30 @@ struct AntiWebB : Behavior {
     bool legit = m.enumVal("anti-web-mode") == "Legit";
     if (scoop_) { // the water has washed the web away: take it back
       if (nowMs() > giveUpAt_ || !isId(s.self.heldName, "bucket")) { done(m, g, s); return; }
-      bucket(g, s, legit);
+      if (nowMs() < scoopAt_ && inWeb(m, g, s)) return; // water moves one block every 5 ticks: wait until the web is gone
+      // our source: with a web at head height it lands beside or above us, not at our feet
+      const Vec3 me = blockCoord(s.self.pos);
+      Vec3 src;
+      float best = 1e9f;
+      for (int y = 3; y >= -1; y--) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+        Vec3 c = me + Vec3((float)x, (float)y, (float)z);
+        float d = s.self.eye.distTo(c + Vec3(.5f, .5f, .5f));
+        if (d < best && liquids::sourceAt(g, (int)c.x, (int)c.y, (int)c.z) == liquids::Water && liquids::ownAge(g, (int)c.x, (int)c.y, (int)c.z) >= 0) { best = d; src = c; }
+      }
+      bucket(g, s, legit, best < 1e8f ? &src : nullptr);
       step_.reset();
       return;
     }
-    bool partial = m.bval("anti-web-partial-webs");
-    float hw = partial ? 0.3f : 0.f;
-    bool inWeb = false;
-    for (float dx : { -hw, hw }) for (float dz : { -hw, hw }) for (float dy : { 0.f, 1.f })
-      if (isId(itemAt(g, blockCoord(s.self.pos + Vec3(dx, dy, dz))), "cobweb")) inWeb = true;
-    if (!inWeb) return;
+    if (!inWeb(m, g, s)) return;
     if (legit && !isId(lookedAtBlock(g, s), "cobweb")) return; // you aim, it clicks
     if (m.enumVal("anti-web-swap") == "Normal") {
       if (hotbarFind(s.self, "water_bucket") < 0 || !sw_.swapTo(g, s.self, "water_bucket", 3000)) return;
     } else if (!holdingLike(s.self, "water_bucket")) return;
     bucket(g, s, legit);
     scoop_ = true;
-    giveUpAt_ = nowMs() + 1500;
-    step_.t0 = nowMs() + 150; // let the water flow first
+    giveUpAt_ = nowMs() + 2000;
+    scoopAt_ = nowMs() + 900;
+    step_.reset();
   }
 };
 REGISTER_BEHAVIOR(AntiWebB, "anti-web");
@@ -1780,9 +2020,12 @@ struct GhostPlaceB : Behavior {
     const EntityInfo* e = byHandle(snap, ent);
     if (!e || e->kind != EntKind::Player) return;
     bool cobwebOnly = m.bval("ghost-place-cobweb-only");
-    if (cobwebOnly && !holdingLike(snap.self, "cobweb")) return;
-    if (!cobwebOnly && !snap.self.holdingBlock && !holdingLike(snap.self, "cobweb")) return;
-    if (m.bval("ghost-place-use-offhand") && contains(lower(snap.self.offhand.itemName), "cobweb")) {}
+    auto fits = [&](const std::string& n, bool block) { return contains(lower(n), "cobweb") || (!cobwebOnly && block); };
+    const std::string& off = snap.self.offhand.itemName;
+    bool offBlock = contains(off, "obsidian") || contains(off, "planks") || contains(off, "stone") || contains(off, "wool") || contains(off, "block");
+    // the game itself uses the offhand when the main hand has nothing to place
+    if (!fits(snap.self.heldName, snap.self.holdingBlock) &&
+        !(m.bval("ghost-place-use-offhand") && !snap.self.offhand.empty && fits(off, offBlock))) return;
     // place into the cell behind the entity, along our look direction
     Vec3 look = mcLookDir(snap.self.yaw, snap.self.pitch);
     Vec3 cell;
