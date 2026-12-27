@@ -527,9 +527,7 @@ static void selectProfile(const std::string& name) {
     client().notify("Load profiles from the title screen or a local world.");
     return;
   }
-  for (auto& m : client().mm().modules)
-    if (m->enabled.load()) m->setEnabled(false);
-  if (client().loadConfig(name)) client().currentConfig = name;
+  if (!client().switchConfig(name)) client().notify("\"" + name + "\" is damaged. Nothing was changed.", theme::ORANGE);
 }
 
 // ---------------------------------------------------------------- module list
@@ -638,13 +636,15 @@ static void friendsList(float w) {
 
 static void profilesList(float w) {
   static std::string buf;
+  const auto profiles = client().listConfigs();
   if (nameInput("##profile", "Name for a new profile", "Create profile", buf, w)) {
-    client().saveConfig(trim(buf));
-    client().currentConfig = trim(buf);
-    buf.clear();
+    const std::string name = Client::configName(buf);
+    if (name.empty()) client().notify("A profile name needs letters or digits.", theme::ORANGE);
+    else if (std::find(profiles.begin(), profiles.end(), name) != profiles.end()) client().notify("There already is a profile \"" + name + "\".", theme::ORANGE);
+    else if (!client().saveConfig(name)) client().notify("The profile could not be saved.", theme::ORANGE);
+    else { client().currentConfig = name; buf.clear(); }
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const auto profiles = client().listConfigs();
   if (profiles.empty()) emptyState("No saved profiles", "Create one to keep the current modules and settings.", w);
   for (auto& cn : profiles) {
     ImGui::PushID(cn.c_str());
@@ -1302,7 +1302,7 @@ void render() {
     client().setMenuOpen(false);
     open = false;
   }
-  if (!open) g_captureTarget.clear();
+  if (!open) { g_captureTarget.clear(); client().menuTyping = false; }
   float dt = ImGui::GetIO().DeltaTime;
   g_anim += ((open ? 1.f : 0.f) - g_anim) * std::min(1.f, dt * 16.f);
   if (g_anim < 0.004f && !open) { g_anim = 0.f; g_layout = false; return; }
@@ -1323,6 +1323,7 @@ void render() {
   ImGui::PopFont();
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor(2);
+  client().menuTyping = open && ImGui::GetIO().WantTextInput;
   if (open) stateSave();
 }
 
