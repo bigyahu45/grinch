@@ -50,11 +50,12 @@ std::string initials(const std::string& name) {
 struct InventoryHudB : Behavior {
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !hudbox::shown(m) || !s.inGame) return;
+    if (s.onScreen && !client().menuOpen.load()) return; // it would lie on top of the open inventory
     float scale = m.fval("inventory-hud-scale"), tile = 30.f * scale, gap = 2.f, pad = 6.f;
     bool hotbar = m.bval("inventory-hud-hotbar");
     int rows = hotbar ? 4 : 3;
     float w = pad * 2.f + 9 * tile + 8 * gap, h = pad * 2.f + rows * tile + (rows - 1) * gap;
-    Vec2 tl = hudbox::place(m, s, w, h, ((float)s.windowW - w) * 0.5f, (float)s.windowH - h - 72.f);
+    Vec2 tl = hudbox::place(m, s, w, h, ((float)s.windowW - w) * 0.5f, (float)s.windowH * 0.79f - h); // above hearts and armor
     dl.rectFilled(tl, Vec2(tl.x + w, tl.y + h), theme::tint(theme::CARD), 0.f);
     float nameSize = 12.f * scale, countSize = 11.f * scale;
     for (int r = 0; r < rows; r++)
