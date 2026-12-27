@@ -135,6 +135,10 @@ namespace Cl {
   constexpr const char* fd_rainLevel = "F";
   constexpr const char* f_thunderLevel = "field_9234";
   constexpr const char* fd_thunderLevel = "F";
+  constexpr const char* f_oRainLevel = "field_9253"; // the last tick's value, the game draws in between
+  constexpr const char* fd_oRainLevel = "F";
+  constexpr const char* f_oThunderLevel = "field_9251";
+  constexpr const char* fd_oThunderLevel = "F";
   constexpr const char* f_chunkSource = "field_24605";
   constexpr const char* fd_chunkSource = "Lnet/minecraft/class_631;";
   constexpr const char* m_entitiesForRendering = "method_18112";

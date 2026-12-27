@@ -62,7 +62,7 @@ DECL_M(Opt, getCameraType); DECL_M(Opt, setCameraType);
 DECL_F(Oi, value);
 DECL_F(Gm, destroyDelay); DECL_F(Gm, destroyProgress); DECL_F(Gm, destroyTicks); DECL_F(Gm, isDestroying); DECL_F(Gm, destroyBlockPos);
 DECL_F(Inv, selected);
-DECL_F(Cl, players); DECL_F(Cl, rainLevel); DECL_F(Cl, thunderLevel);
+DECL_F(Cl, players); DECL_F(Cl, rainLevel); DECL_F(Cl, thunderLevel); DECL_F(Cl, oRainLevel); DECL_F(Cl, oThunderLevel);
 DECL_F(Gr, mainCamera);
 DECL_F(Cam, position); DECL_F(Cam, xRot); DECL_F(Cam, yRot); DECL_F(Cam, initialized);
 #ifdef GRINCH_FABRIC_STARTUP
@@ -316,7 +316,7 @@ bool init() {
   BIND_F(Oi, value);
   BIND_F(Gm, destroyDelay); BIND_F(Gm, destroyProgress); BIND_F(Gm, destroyTicks); BIND_F(Gm, isDestroying); BIND_F(Gm, destroyBlockPos);
   BIND_F(Inv, selected);
-  BIND_F(Cl, players); BIND_F(Cl, rainLevel); BIND_F(Cl, thunderLevel);
+  BIND_F(Cl, players); BIND_F(Cl, rainLevel); BIND_F(Cl, thunderLevel); BIND_F(Cl, oRainLevel); BIND_F(Cl, oThunderLevel);
   BIND_F(Gr, mainCamera);
   BIND_F(Cam, position); BIND_F(Cam, xRot); BIND_F(Cam, yRot); BIND_F(Cam, initialized);
 #ifdef GRINCH_FABRIC_STARTUP
@@ -2273,12 +2273,29 @@ void InternalGame::setHideGui(bool hide) {
   if (e->ExceptionCheck()) e->ExceptionClear();
 }
 
+// The client only hears about the weather while it changes, so what we take away has to be kept:
+// a value we did not write is the server's, and rain < 0 gives it back.
 void InternalGame::setWeather(float rain, float thunder) {
+  static jweak world = nullptr;
+  static float real[2], ours[2] = { -1.f, -1.f };
   JNIEnv* e = jvm::env;
   jobject lv = mc::level();
   if (!lv) return;
-  e->SetFloatField(lv, F::F_Cl_rainLevel, (jfloat)rain);
-  e->SetFloatField(lv, F::F_Cl_thunderLevel, (jfloat)thunder);
+  const jfieldID now[2] = { F::F_Cl_rainLevel, F::F_Cl_thunderLevel }, last[2] = { F::F_Cl_oRainLevel, F::F_Cl_oThunderLevel };
+  if (!world || !e->IsSameObject(world, lv)) {
+    if (world) e->DeleteWeakGlobalRef(world);
+    world = e->NewWeakGlobalRef(lv);
+    ours[0] = ours[1] = -1.f;
+  }
+  const float want[2] = { rain, thunder };
+  for (int i = 0; i < 2; i++) {
+    const float is = e->GetFloatField(lv, now[i]);
+    if (is != ours[i]) real[i] = is;
+    const float v = rain < 0.f ? real[i] : want[i];
+    ours[i] = rain < 0.f ? -1.f : v;
+    e->SetFloatField(lv, now[i], v);
+    e->SetFloatField(lv, last[i], v);
+  }
   if (e->ExceptionCheck()) e->ExceptionClear();
 }
 

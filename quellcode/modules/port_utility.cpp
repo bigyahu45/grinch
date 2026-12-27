@@ -775,21 +775,23 @@ struct RenderOptimizerB : Behavior {
   // hurt-cam / fire overlay / particles / GUI tints / scoreboard / title /
   // hotbar-text / loading-screen are all vanilla render-layer effects — the
   // natives here are the light and weather halves.
-  bool gamma_ = false;
-  void onDisable(Module& m) override {
-    Game* g = client().game();
-    if (gamma_ && g) g->setGamma(1.f); // vanilla default; weather re-lerps on its own
-    gamma_ = false;
-    (void)m;
+  bool clear_ = false;
+  void weather(Game& g, bool on) {
+    if (on) g.setWeather(0.f, 0.f);
+    else if (clear_) g.setWeather(-1.f, -1.f); // the server's weather again
+    clear_ = on;
+  }
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) { fullBright(*g, this, false); weather(*g, false); }
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (m.bval("render-optimizer-full-bright") && !gamma_) { g.setGamma(15.f); gamma_ = true; }
-    else if (!m.bval("render-optimizer-full-bright") && gamma_) { g.setGamma(1.f); gamma_ = false; }
-    // clear the rain/thunder level every tick while on; on disable vanilla's
-    // own lerp brings the weather back if the world had any.
-    if (m.bval("render-optimizer-remove-weather")) g.setWeather(0.f, 0.f);
+    fullBright(g, this, m.bval("render-optimizer-full-bright"));
+  }
+  // every frame: the server raises the level again while the weather changes
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
+    if (m.enabled.load() && s.inGame) weather(g, m.bval("render-optimizer-remove-weather"));
   }
 };
 REGISTER_BEHAVIOR(RenderOptimizerB, "render-optimizer");

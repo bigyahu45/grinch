@@ -239,7 +239,7 @@ public:
   virtual void setGamma(float gamma) {}                         // Fullbright
   virtual void setGraphicsFast(bool fast) {}                    // Options: graphics Fancy/Fast
   virtual void setHideGui(bool hide) {}                         // (HUD option) hide the vanilla HUD
-  virtual void setWeather(float rain, float thunder) {}         // rain/thunder strength 0-1 (0/0 = clear)
+  virtual void setWeather(float rain, float thunder) {}         // rain/thunder strength 0-1 (0/0 = clear, rain < 0 = the server's again)
   virtual int destroyStage() { return -1; }                    // Fast Break: current break progress 0..10, -1 none
 
   // Combat / world queries used by the module behaviors (no-op defaults so every mode links).
