@@ -600,6 +600,18 @@ REGISTER_BEHAVIOR(AutoTextB, "auto-text");
 // ==================================================================== Enemy Faker
 namespace {
 struct EnemyFakerB : Behavior {
+  uint64_t last_ = 0;
+  void onEnable(Module&) override { last_ = 0; }
+  // the one we fight is called by the fake name everywhere the game draws it, until the next one
+  void frame(Module& m, Game&, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !s.inGame) return;
+    const EntityInfo* t = tgt::primary(s);
+    if (!t || t->kind != EntKind::Player) t = tgt::attacker(s);
+    if (t) last_ = t->handle;
+    else t = byHandle(s, last_);
+    std::string fake = m.sval("enemy-faker-name");
+    if (t && !t->name.empty() && !fake.empty()) client().aliases.push_back({t->name, fake});
+  }
   // A target-tag overlay with a fully configurable fake identity.
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame) return;
@@ -710,12 +722,16 @@ namespace {
 struct NameHiderB : Behavior {
   std::string fake_;
   uint64_t nextRoll_ = 0;
+  bool rolled_ = false; // fake_ is a random one
+  void onEnable(Module&) override { rolled_ = false; }
   void frame(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame) return;
     if (m.enumVal("name-hider-mode") == "Custom") {
       fake_ = m.sval("name-hider-custom-name");
-    } else if (!m.bval("name-hider-randomize") || nowMs() >= nextRoll_) {
+      rolled_ = false;
+    } else if (!rolled_ || (m.bval("name-hider-randomize") && nowMs() >= nextRoll_)) {
+      rolled_ = true;
       fake_ = genName();
       nextRoll_ = nowMs() + (uint64_t)m.fval("name-hider-speed");
     }
