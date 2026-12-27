@@ -642,6 +642,7 @@ REGISTER_BEHAVIOR(ShieldBreaker3B, "shield-breaker-3");
 
 // ==================================================================== Criticals
 namespace {
+uint64_t g_critHopMs = 0; // Minimal: a hop was asked for, flatten it once we are off the ground
 struct CriticalsB : Behavior {
   // Manual-click crits (kill-aura consults this module for its own swings).
   // Our WndProc runs before the game sees the click, so the jump lands first;
@@ -658,7 +659,14 @@ struct CriticalsB : Behavior {
     if (g->crosshairEntity() == 0) return; // only clicks that will land
     if (!s.self.onGround) return;          // already airborne: this hit can crit
     g->jump();
-    if (mode == "Minimal") g->scaleVelocity(1.f, 0.45f, 1.f); // flatter crit hop
+    if (mode == "Minimal") g_critHopMs = nowMs();
+  }
+  // the jump key only takes effect in the next game tick
+  void frame(Module&, Game& g, const GameSnapshot& s) override {
+    if (!g_critHopMs || !s.inGame) return;
+    if (!s.self.onGround && s.self.velocity.y > 0.2f) g.scaleVelocity(1.f, 0.45f, 1.f); // flatter crit hop
+    else if (nowMs() - g_critHopMs < 300) return;
+    g_critHopMs = 0;
   }
 };
 REGISTER_BEHAVIOR(CriticalsB, "criticals");
@@ -1035,7 +1043,7 @@ struct KillAuraB : Behavior {
         if (cm != "Silent") { // Silent: hit immediately (packet-level crits unavailable here)
           if (s.self.onGround) { // start the crit hop, hit on the way down
             g.jump();
-            if (cm == "Minimal") g.scaleVelocity(1.f, 0.45f, 1.f);
+            if (cm == "Minimal") g_critHopMs = nowMs();
             return;
           }
           if (s.self.velocity.y > -0.05f) return; // rising/at apex: wait for the fall
