@@ -876,8 +876,7 @@ REGISTER_BEHAVIOR(RefillB, "refill");
 // ================================================================ Auto Totem
 namespace {
 struct AutoTotemB : Behavior {
-  int step_ = 0;      // 0 = idle, 1 = totem moved to hotbar, waiting for the offhand swap
-  int h_ = -1;        // scratch hotbar slot used for the two swaps
+  int from_ = -1;     // menu slot the totem came from: the old offhand item lies there now
   uint64_t nextMs_ = 0, lastSwapMs_ = 0;
   bool swapped_ = false; // we put a totem on (switch-back knows the slot)
   float backThresh_ = -1.f;
@@ -892,7 +891,7 @@ struct AutoTotemB : Behavior {
   }
 
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) { step_ = 0; backThresh_ = -1.f; return; }
+    if (!m.enabled.load()) { swapped_ = false; backThresh_ = -1.f; return; }
     if (!snap.inGame || snap.onScreen) return;
     if (clickq::pending()) return; // our last swap is still queued (reference PacketQueue)
     // wait while shielding: don't rip the totem out mid-block
@@ -910,7 +909,7 @@ struct AutoTotemB : Behavior {
         if (backThresh_ < 0.f)
           backThresh_ = snap.self.maxHealth * (float)rng().range(0.75, 0.95);
         if (snap.self.health >= backThresh_ && now - lastSwapMs_ >= delay) {
-          clickq::submit(game, snap, 45, h_, "SWAP"); // old item back to the offhand, totem to hotbar h_
+          clickq::submit(game, snap, from_, 40, "SWAP"); // old item back to the offhand
           swapped_ = false;
           backThresh_ = -1.f;
         }
@@ -919,37 +918,18 @@ struct AutoTotemB : Behavior {
     }
     if (now < nextMs_) return;
 
-    // totem already in the hotbar -> single swap straight to the offhand
-    for (int i = 0; i < 9; i++) {
-      if (!snap.self.hotbar[i].empty && contains(snap.self.hotbar[i].itemName, "totem")) {
-        clickq::submit(game, snap, 45, i, "SWAP");
-        lastSwapMs_ = now;
-        nextMs_ = now + delay;
-        swapped_ = true;
-        h_ = i;
-        return;
-      }
-    }
-    // totem in the main inventory -> two swaps through a hotbar slot
-    if (step_ == 0) {
-      for (int j = 0; j < 27; j++) {
-        if (snap.self.mainInv[j].empty || !contains(snap.self.mainInv[j].itemName, "totem")) continue;
-        h_ = emptyHotbarSlot(snap.self);
-        if (h_ < 0) h_ = snap.self.hotbarIndex; // sacrifice the held slot
-        clickq::submit(game, snap, 9 + j, h_, "SWAP"); // totem -> hotbar h_
-        step_ = 1;
-        nextMs_ = now + delay;
-        return;
-      }
-    } else {
-      clickq::submit(game, snap, 45, h_, "SWAP"); // offhand <-> hotbar h_ (totem lands in the offhand)
-      step_ = 0;
-      swapped_ = true;
-      lastSwapMs_ = now;
-      nextMs_ = now + delay;
-    }
+    // one swap straight into the offhand (button 40), from the hotbar first: nothing else moves
+    auto totem = [](const ItemStackInfo& it) { return !it.empty && contains(it.itemName, "totem"); };
+    int from = -1;
+    for (int i = 0; i < 9 && from < 0; i++) if (totem(snap.self.hotbar[i])) from = 36 + i;
+    for (int j = 0; j < 27 && from < 0; j++) if (totem(snap.self.mainInv[j])) from = 9 + j;
+    if (from < 0) return;
+    clickq::submit(game, snap, from, 40, "SWAP");
+    lastSwapMs_ = now;
+    nextMs_ = now + delay;
+    if (!snap.self.offhand.empty) { swapped_ = true; from_ = from; } // empty: the last totem popped
   }
-  void onDisable(Module&) override { step_ = 0; if (Game* g = client().game()) clickq::clear(*g); }
+  void onDisable(Module&) override { swapped_ = false; if (Game* g = client().game()) clickq::clear(*g); }
 };
 REGISTER_BEHAVIOR(AutoTotemB, "auto-totem");
 } // namespace
