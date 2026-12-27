@@ -984,10 +984,8 @@ struct KeyPearlB : Behavior {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     if (!step_.elapsed(rangeMs(m, "key-pearl-delay"))) return;
-    if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) {
-      m.setEnabled(false);
-      return;
-    }
+    if (hotbarFind(s.self, "pearl") < 0) { m.setEnabled(false); return; }
+    if (!swap_.swapTo(g, s.self, "pearl")) return; // another module just switched: next tick
     g.useItem(); // throw along the current view
     swap_.back(g, s.self);
     m.setEnabled(false);
@@ -1011,16 +1009,16 @@ struct ShortPearlB : Behavior {
       m.setEnabled(false);
       return;
     }
-    if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // retry
     float pitch = m.fval("short-pearl-pitch");
-    if (legit) {
-      // fires this tick, so the angle must land before the use (see short-wind-charge)
-      float t01 = std::max(0.f, std::min(1.f, m.fval("short-pearl-smoothing") * 0.25f));
-      rot::snap(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01));
-    } else {
-      rot::snap(s.self.yaw, pitch);
+    if (legit && std::abs(pitch - s.self.pitch) > 2.f) { // turn first, throw once we look there
+      float t01 = std::min(1.f, m.fval("short-pearl-smoothing") * 0.5f);
+      rot::write(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01), rot::Prio::Critical);
+      return;
     }
+    if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return; // retry
+    if (!legit) aimAction(s.self.yaw, pitch);
     g.useItem();
+    if (!legit) silentRestore(s);
     swap_.finish(g, s.self, m.bval("short-pearl-switch-back"));
     m.setEnabled(false);
   }
@@ -1033,23 +1031,27 @@ namespace {
 struct AutoShortPearlB : Behavior {
   Timer step_;
   Swapper swap_;
-  uint64_t lastHurt_ = 0;
+  uint64_t lastHurt_ = 0, thrownAt_ = 0;
+  bool armed_ = false;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     const CombatShared& c = combat();
-    if (c.lastHurtMs != lastHurt_) { // fresh knockback
+    if (c.lastHurtMs != lastHurt_) { // fresh knockback, but not from landing with our own pearl
       lastHurt_ = c.lastHurtMs;
+      armed_ = nowMs() - thrownAt_ > 1000;
       step_.reset();
     }
-    if (!lastHurt_ || nowMs() - lastHurt_ > 600) return; // only right after a hit
+    if (!armed_ || nowMs() - lastHurt_ > 600) return; // only right after a hit
     if (!step_.elapsed(rangeMs(m, "auto-short-pearl-delay"))) return;
     if (step_.elapsed(2000)) return; // window closed
     if (!swap_.swapTo(g, s.self, "pearl") && !holdingLike(s.self, "pearl")) return;
-    rot::snap(s.self.yaw, 75.f); // at the feet
+    aimAction(s.self.yaw, 75.f); // at the feet
     g.useItem();
+    silentRestore(s);
     swap_.back(g, s.self);
-    lastHurt_ = 0; // one pearl per hit
+    armed_ = false; // one pearl per hit
+    thrownAt_ = nowMs();
   }
 };
 REGISTER_BEHAVIOR(AutoShortPearlB, "auto-short-pearl");
