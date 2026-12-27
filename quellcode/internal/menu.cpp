@@ -394,7 +394,7 @@ static void settingControl(const std::string& owner, Setting& s, float w) {
           ImGui::PushStyleColor(c, 0u);
       ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 6.f, (h - g_fSmall->FontSize) * 0.5f });
       float v = s.f;
-      if (ImGui::SliderFloat("##f", &v, s.min, s.max, fmt)) { s.f = v; client().scheduleSave(); }
+      if (ImGui::SliderFloat("##f", &v, s.min, s.max, fmt, ImGuiSliderFlags_AlwaysClamp)) { s.f = std::clamp(v, s.min, s.max); client().scheduleSave(); } // rounding may leave the range
       const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
       ImGui::PopStyleVar();
       if (!typing) {
