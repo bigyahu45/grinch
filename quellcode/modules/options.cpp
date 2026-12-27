@@ -92,6 +92,9 @@ struct OptionsB : Behavior {
     }
     // graphics: apply on change only (it recompiles chunks, keep it rare)
     bool fast = m.enumVal("options-graphics") == "Fast";
+    // "Fancy" out of the box changes nothing: the preset would overwrite the player's own
+    // render distance and the other video settings. Only Fast is applied, and undone
+    if (graphicsFast_ < 0 && !fast) graphicsFast_ = 0;
     if ((int)fast != graphicsFast_ && snap.inGame) {
       game.setGraphicsFast(fast);
       graphicsFast_ = fast ? 1 : 0;
