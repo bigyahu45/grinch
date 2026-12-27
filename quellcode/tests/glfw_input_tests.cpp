@@ -85,6 +85,9 @@ int main() {
 
   gKey(W(), client().menuKey, 0, 0, 0);
   CHECK(gameKeys == 1); // neither side sees half a key press
+  gKey(W(), keys::K_A, 0, 0, 0); // still held when the menu closed: the game took it as pressed
+  CHECK(gameKeys == 2);
+  gameKeys = 1;
 
   // chat, inventory or any other screen: the menu key and hotkeys belong to the game
   client().screenOpen = true;

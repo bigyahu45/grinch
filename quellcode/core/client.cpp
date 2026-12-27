@@ -16,7 +16,7 @@ void FriendList::load() {
   std::string data = readFile(dataDir() / "friends.txt");
   for (auto& line : split(data, '\n')) {
     std::string t = trim(line);
-    if (!t.empty()) names.push_back(t);
+    if (!t.empty()) add(t); // each name once
   }
 }
 void FriendList::save() const {
@@ -41,11 +41,20 @@ static void obfuscate(std::string& data, const std::string& name) {
   for (size_t i = 0; i < data.size(); i++) data[i] = (char)((uint8_t)data[i] ^ (uint8_t)(r.next() >> 33));
 }
 
-static std::string safeName(const std::string& n) {
+// A profile is called what its file is called: the name also is the key to read it.
+std::string Client::configName(const std::string& typed) {
   std::string out;
-  for (char c : n) if (std::isalnum((unsigned char)c) || c == ' ' || c == '_' || c == '-') out += c;
-  if (out.empty()) out = "default";
-  return out;
+  for (char c : typed) if ((unsigned char)c >= 0x80 || std::isalnum((unsigned char)c) || c == ' ' || c == '_' || c == '-') out += c;
+  if (out.size() > 60) {
+    size_t n = 60;
+    while (n && ((unsigned char)out[n] & 0xC0) == 0x80) n--; // no half characters
+    out.resize(n);
+  }
+  return trim(out);
+}
+static std::string safeName(const std::string& n) {
+  const std::string out = Client::configName(n);
+  return out.empty() ? "default" : out;
 }
 
 static nlohmann::json settingValueJson(const Setting& s) {
@@ -59,12 +68,13 @@ static nlohmann::json settingValueJson(const Setting& s) {
   }
   return nullptr;
 }
-static void applySettingValue(Setting& s, const nlohmann::json& v) {
+static int number(const nlohmann::json& v, int lo, int hi) { return (int)std::clamp(v.get<double>(), (double)lo, (double)hi); }
+static void applySettingValue(Setting& s, const nlohmann::json& v) { // nothing the menu could not set
   switch (s.type) {
     case SettingType::Bool: if (v.is_boolean()) s.b = v.get<bool>(); break;
-    case SettingType::Float: if (v.is_number()) s.f = v.get<float>(); break;
-    case SettingType::Enum: if (v.is_number()) s.i = v.get<int>(); break;
-    case SettingType::Key: if (v.is_number()) s.key = v.get<int>(); break;
+    case SettingType::Float: if (v.is_number()) s.f = std::clamp(v.get<float>(), s.min, s.max); break;
+    case SettingType::Enum: if (v.is_number() && !s.options.empty()) s.i = number(v, 0, (int)s.options.size() - 1); break;
+    case SettingType::Key: if (v.is_number()) s.key = number(v, 0, 511); break;
     case SettingType::Color: if (v.is_number()) s.color = v.get<uint32_t>(); break;
     case SettingType::Str: if (v.is_string()) s.s = v.get<std::string>(); break;
   }
@@ -78,6 +88,7 @@ bool Client::init(Game* game) {
   register_builtin_modules(mm_);
   register_port_modules(mm_);
   register_activity_modules(mm_);
+  for (auto& m : mm_.modules) defaults_.push_back(m->settings);
   friends.load();
   loadConfig("default");
   currentConfig = "default";
@@ -114,10 +125,11 @@ void Client::handleKey(int glfwKey, bool down, bool gameInput) {
   lastKey.store(glfwKey);   // bind-capture reads this even while the menu is open
   keySeq.fetch_add(1);
 
+  const bool typed = menuTyping.load() && glfwKey < keys::K_ESCAPE; // a letter for a text field of the menu
   // While chat, an inventory or any other screen is open every key belongs to it.
   if (screenOpen.load() && !menuOpen.load()) return;
 
-  if (glfwKey == menuKey) {
+  if (glfwKey == menuKey && !typed) {
     toggleMenu();
     return;
   }
@@ -215,7 +227,7 @@ static const char* missingKey(const Module& m) {
 void Client::setModuleEnabled(Module* m, bool on) {
   if (!m || m->enabled.load() == on) return;
   if (on && !worldModulesAvailable_ && m->id != "hud") {
-    notify(m->name + " is not available here");
+    notify(m->name + " is not available here", theme::ORANGE);
     return;
   }
   if (inited && std::this_thread::get_id() != renderThreadId) {
@@ -331,8 +343,11 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
     bh::invq::setActiveModule(nullptr);
 
     if (!aliases.empty()) { // our own overlays must not show what the game hides
-      dl.text = [this, t = dl.text](Vec2 p, const std::string& s, uint32_t c, float z) { t(p, masked(s), c, z); };
-      dl.textSize = [this, t = dl.textSize](const std::string& s, float z) { return t(masked(s), z); };
+      for (DrawList* d : { &dl, front }) {
+        if (!d) continue;
+        d->text = [this, t = d->text](Vec2 p, const std::string& s, uint32_t c, float z) { t(p, masked(s), c, z); };
+        d->textSize = [this, t = d->textSize](const std::string& s, float z) { return t(masked(s), z); };
+      }
     }
     for (auto& m : mm_.modules)
       if (m->behavior) m->behavior->draw2D(*m, snap_, dl);
@@ -354,7 +369,7 @@ void Client::scheduleSave() {
   saveAtMs = nowMs() + 2000; // 2s debounce
 }
 
-void Client::saveConfig(const std::string& name) {
+bool Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
   j["ui"] = 5;
@@ -375,15 +390,14 @@ void Client::saveConfig(const std::string& name) {
   }
   j["modules"] = std::move(jm);
   std::string data = j.dump();
-  obfuscate(data, name);
-  writeFile(configsDir() / (safeName(name) + ".cfg"), data);
+  obfuscate(data, safeName(name));
+  return writeFile(configsDir() / (safeName(name) + ".cfg"), data);
 }
 
-bool Client::loadConfig(const std::string& name) {
+static bool readConfig(const std::string& name, nlohmann::json& j) {
   std::string data = readFile(configsDir() / (safeName(name) + ".cfg"));
   if (data.empty()) return false;
-  obfuscate(data, name);
-  nlohmann::json j;
+  obfuscate(data, safeName(name));
   try {
     j = nlohmann::json::parse(data);
   } catch (...) {
@@ -394,14 +408,40 @@ bool Client::loadConfig(const std::string& name) {
     dlogf("config '%s' is damaged, kept as %s.cfg.broken", name.c_str(), safeName(name).c_str());
     return false;
   }
+  return j.is_object();
+}
+
+bool Client::switchConfig(const std::string& name) {
+  if (saveDirty) { saveDirty = false; saveConfig(currentConfig); } // the last changes belong to the old one
+  nlohmann::json j;
+  if (!readConfig(name, j)) return false;
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
-  if (j.contains("menuKey") && j["menuKey"].is_number()) menuKey = j["menuKey"].get<int>();
+  for (size_t i = 0; i < mm_.modules.size(); i++) {
+    Module& m = *mm_.modules[i];
+    if (m.enabled.load()) m.setEnabled(false);
+    m.settings = defaults_[i]; // for what the file does not know yet
+    m.bindKey = 0; m.favorite = false; m.hudX = m.hudY = -1.f; m.hudPinned = true;
+  }
+  applyConfig(j);
+  currentConfig = safeName(name);
+  return true;
+}
+
+bool Client::loadConfig(const std::string& name) {
+  nlohmann::json j;
+  return readConfig(name, j) && applyConfig(j);
+}
+
+bool Client::applyConfig(const nlohmann::json& j) {
+  std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
+  if (j.contains("menuKey") && j["menuKey"].is_number())
+    if (const int k = number(j["menuKey"], 0, 512); k >= keys::K_SPACE && k < 512 && k != keys::K_ESCAPE) menuKey = k; // or nothing opens the menu
   macros.load(j.contains("macros") ? j["macros"] : nlohmann::json());
   if (!j.contains("modules") || !j["modules"].is_object()) return false;
   for (auto& [id, e] : j["modules"].items()) {
     Module* m = mm_.byId(id.c_str());
-    if (!m) continue;
-    if (e.contains("bind") && e["bind"].is_number()) m->bindKey = e["bind"].get<int>();
+    if (!m || !e.is_object()) continue;
+    m->bindKey = e.contains("bind") && e["bind"].is_number() ? number(e["bind"], 0, 511) : 0;
     m->favorite = e.contains("fav") && e["fav"].is_boolean() && e["fav"].get<bool>();
     bool placed = e.contains("hx") && e["hx"].is_number() && e.contains("hy") && e["hy"].is_number();
     m->hudX = placed ? e["hx"].get<float>() : -1.f;

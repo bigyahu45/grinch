@@ -51,6 +51,8 @@ public:
   // ---- per-frame pipeline (render thread only) ----
   void frame(DrawList& dl, int displayWidth = 0, int displayHeight = 0);
 
+  DrawList* front = nullptr; // draws above the menu; set for the frame by the mode, may be missing
+
   // Installed by the mode: fills the snapshot (internal: mc::buildSnapshot; external: agent data).
   void setSnapshotProvider(std::function<void(GameSnapshot&)> p) { snapProvider = std::move(p); }
   // Called when the menu opens/closes (internal: release/grab the game cursor). Runs on render thread.
@@ -68,6 +70,7 @@ public:
   // Chat, inventory, pause menu, ... : the game has a screen of its own open (in-process mode).
   std::atomic<bool> screenOpen{false};
   std::atomic<uint64_t> gameChatMs{0}; // when the game last drew its opened chat
+  std::atomic<bool> menuTyping{false}; // a text field of the menu has the keyboard
   std::atomic<bool> hudEditing{false}; // the Quality of Life screen is up: HUD elements can be dragged
   std::atomic<bool> menuBackdropControl{false}; // this mode draws the menu's background itself (internal)
 
@@ -124,8 +127,10 @@ public:
   std::deque<Notification> notifications;
 
   // ---- configs ----
-  void saveConfig(const std::string& name);
+  bool saveConfig(const std::string& name);
   bool loadConfig(const std::string& name);   // also fires onEnable for enabled modules
+  bool switchConfig(const std::string& name); // from the menu: false leaves everything as it was
+  static std::string configName(const std::string& typed); // what a profile can be called; may be empty
   bool deleteConfig(const std::string& name);
   std::vector<std::string> listConfigs();
   std::string currentConfig = "default";
@@ -140,6 +145,8 @@ public:
 
 private:
   Client() = default;
+  bool applyConfig(const nlohmann::json& j);
+  std::vector<std::vector<Setting>> defaults_; // in the order of the modules
   ModuleManager mm_;
   Game* game_ = nullptr;
   GameSnapshot snap_;

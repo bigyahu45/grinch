@@ -6,8 +6,14 @@
 //   mouse <0|1|2> <0|1>  the same for a mouse button
 //   rot <yaw> <pitch>    slot <0-8>    open (inventory key)
 //   macros <json>        the player's own macros, as in the profile
+//   menu <0|1>           opens or closes the menu
+//   tour <dir> <a> <b>   a picture of the settings of module a to b-1 in the menu, one more for every 380 px of scrolling
+//   all <0|1>            every module on or off
+//   perf                 frame rate and memory of the game
+//   sh <command>         a shell command next to the game
 //   end                  one result line: the module's actions, draw calls and toasts
 #include "internal/trace.h"
+#include "internal/internal.h"
 #ifdef GRINCH_TRACE
 #include "core/client.h"
 #include "core/keys.h"
@@ -169,6 +175,36 @@ void run(const std::string& line) {
   }
   else if (op == "set") { std::string id, kv; in >> id; if (Module* m = client().mm().byId(id.c_str())) while (in >> kv) { size_t q = kv.find('='); if (Setting* s = m->find((id + "-" + kv.substr(0, q)).c_str())) applyText(*s, kv.substr(q + 1)); } }
   else if (op == "on" || op == "off") { std::string id; in >> id; if (Module* m = client().mm().byId(id.c_str())) client().setModuleEnabled(m, op == "on"); }
+  else if (op == "menu") { int on = 0; in >> on; client().setMenuOpen(on != 0); }
+  else if (op == "all") { int on = 0; in >> on; for (auto& m : client().mm().modules) m->setEnabled(on != 0); }
+  else if (op == "perf") {
+    std::ifstream f("/proc/self/statm");
+    long size = 0, rss = 0; f >> size >> rss;
+    int on = 0;
+    for (auto& m : client().mm().modules) on += m->enabled.load();
+    dlogf("LOG perf %d fps | %ld MB | %d modules on | menu %d | %s", client().fps, rss * 4 / 1024, on, (int)client().menuOpen.load(), scene().substr(0, 60).c_str());
+  }
+  else if (op == "sh") { std::string c; std::getline(in, c); (void)!std::system(("(" + c + ") >/dev/null 2>&1 &").c_str()); }
+  else if (op == "tour") {
+    std::string dir; size_t a = 0, b = 0; in >> dir >> a >> b;
+    std::vector<std::string> steps;
+    auto& mods = client().mm().modules;
+    for (size_t i = a; i < b && i < mods.size(); i++) {
+      steps.push_back("tourpick " + mods[i]->id);
+      for (int y = 0; y < 6; y++) steps.push_back("tourshot " + dir + "/" + std::to_string(1000 + i) + "_" + std::to_string(y) + "_" + mods[i]->id + ".png " + std::to_string(y * 380));
+    }
+    g_lines.insert(g_lines.begin() + (long)g_at, steps.begin(), steps.end());
+  }
+  else if (op == "tourpick") { std::string id; in >> id; internal::menu::debugSelect(id); g_until = nowMs() + 220; }
+  else if (op == "tourshot") { // the picture shows the frame before, so scroll now and shoot at the next step
+    static float at = 0.f;
+    std::string f; float y = 0; in >> f >> y;
+    const float max = internal::menu::debugScroll(y);
+    if (y > 0.f && y - max >= 380.f) return;
+    if (y != at && y > 0.f) { at = y; g_at--; g_until = nowMs() + 150; return; }
+    at = 0.f;
+    (void)!std::system(("import -window root -crop 360x680+810+20 " + f).c_str());
+  }
   else if (op == "slot") { int s = 0; in >> s; g.setHotbar(s); }
   else if (op == "begin") {
     allOff();
@@ -223,7 +259,7 @@ void step() {
   }
   if (!client().inGame() || nowMs() < g_until) return;
   while (g_at < g_lines.size() && nowMs() >= g_until) {
-    run(g_lines[g_at++]);
+    { const std::string l = g_lines[g_at++]; run(l); } // a copy: tour adds lines
     if (g_at == g_lines.size()) dlogf("SCRIPT DONE");
   }
 }

@@ -48,9 +48,8 @@ bool acceptsInput() {
 // DrawList colors are 0xAARRGGBB; ImGui wants 0xAABBGGRR (theme::abgr converts).
 // Everything the modules draw goes through here, so this is where all of it becomes pastel.
 static ImU32 color(uint32_t c) { return theme::abgr(theme::pastel(c)); }
-static DrawList makeDrawList() {
+static DrawList makeDrawList(ImDrawList* bg) {
   DrawList dl;
-  ImDrawList* bg = ImGui::GetBackgroundDrawList();
   dl.triangleFilled = [bg](Vec2 a, Vec2 b, Vec2 c, uint32_t col) {
     bg->AddTriangleFilled({a.x, a.y}, {b.x, b.y}, {c.x, c.y}, color(col));
   };
@@ -182,13 +181,15 @@ PresentStatus presentFrame() {
   inputNewFrame();
   ImGui::NewFrame();
   menu::render();
-  DrawList dl = makeDrawList();
+  DrawList dl = makeDrawList(ImGui::GetBackgroundDrawList()), front = makeDrawList(ImGui::GetForegroundDrawList());
 #ifdef GRINCH_TRACE
   trace::step();
   trace::countDraws(dl);
 #endif
   ImVec2 display = ImGui::GetIO().DisplaySize;
+  client().front = &front;
   client().frame(dl, static_cast<int>(display.x), static_cast<int>(display.y));
+  client().front = nullptr;
   ImGui::Render();
 
   float backdrop = menu::backdropAlpha();

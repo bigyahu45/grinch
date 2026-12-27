@@ -396,7 +396,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Bool("cart-stealer-close", "Close", true, "Closes the shulker once every cart is taken (or only the shulker slot is left)."),
   Setting::Key("cart-stealer-activate-key", "Activate Key", 0, "Hold to start stealing. Unbound = steal automatically while a shulker is open."),
   }));
-  mm.add(Module("cobweb-placer", "Cobweb Placer", "Places cobwebs on the block your looking at", Category::Combat, Behavior::create("cobweb-placer"), {
+  mm.add(Module("cobweb-placer", "Cobweb Placer", "Places cobwebs on the block you are looking at", Category::Combat, Behavior::create("cobweb-placer"), {
   Setting::Enum("cobweb-placer-mode", "Mode", {"Manual","Auto"}, 0, "Manual places at your crosshair; Auto predicts landings and places itself."),
   Setting::Float("cobweb-placer-target-range", "Target Range", 6.0f, 1.0f, 16.0f, 1.0f, 0, "Auto-places only with an enemy within this distance (blocks)."),
   Setting::Float("cobweb-placer-delay-min", "Delay min", 30.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
@@ -698,7 +698,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Bool("shield-drain-auto-swap", "Auto Swap", true, "Switches to a mace when you are not holding one."),
   Setting::Bool("shield-drain-silent", "Silent", false, "Returns to the previous slot once the target stops shielding."),
   }));
-  mm.add(Module("shield-renderer", "Shield Renderer", "Modifies the look of your and other peoples shields", Category::Visual, Behavior::create("shield-renderer"), {
+  mm.add(Module("shield-renderer", "Shield Renderer", "Modifies the look of your and other players' shields", Category::Visual, Behavior::create("shield-renderer"), {
   Setting::Bool("shield-renderer-overlay", "Overlay", true, "Draws a colored overlay on shields to show their state."),
   Setting::Bool("shield-renderer-render-self", "Render Self", true, "Overlays your own shield too."),
   Setting::Enum("shield-renderer-render-mode", "Render Mode", {"Always","Normal","Broken"}, 0, "Shows overlays always, only while shields are up, or only when broken."),
@@ -713,19 +713,19 @@ void register_port_modules(ModuleManager& mm) {
   }));
   mm.add(Module("short-pearl", "Short Pearl", "Throws a pearl at your feet", Category::Movement, Behavior::create("short-pearl"), {
   Setting::Enum("short-pearl-mode", "Mode", {"Legit","Silent"}, 0, "Legit rotates your real camera; Silent rotates server-side only."),
-  Setting::Float("short-pearl-min-delay-min", "Min Delay min", 30.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
-  Setting::Float("short-pearl-min-delay-max", "Min Delay max", 50.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
+  Setting::Float("short-pearl-min-delay-min", "Delay min", 30.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
+  Setting::Float("short-pearl-min-delay-max", "Delay max", 50.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Bool("short-pearl-switch-back", "Switch Back", true, "Returns to the previous slot after the throw."),
   Setting::Float("short-pearl-pitch", "Pitch", 70.0f, 30.0f, 90.0f, 0.5f, 1, "Throws the pearl at this pitch (degrees)."),
   Setting::Float("short-pearl-smoothing", "Smoothing", 0.5f, 0.1f, 2.0f, 0.05f, 2, "Scales the camera rotation speed (x). Lower = slower, more human."),
   }));
   mm.add(Module("short-wind-charge", "Short Wind Charge", "Throws a wind charge at your feet", Category::Combat, Behavior::create("short-wind-charge"), {
   Setting::Enum("short-wind-charge-mode", "Mode", {"Legit","Silent"}, 0, "Legit rotates your real camera; Silent rotates server-side only."),
-  Setting::Float("short-wind-charge-min-delay-min", "Min Delay min", 30.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
-  Setting::Float("short-wind-charge-min-delay-max", "Min Delay max", 50.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
+  Setting::Float("short-wind-charge-min-delay-min", "Delay min", 30.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
+  Setting::Float("short-wind-charge-min-delay-max", "Delay max", 50.0f, 0.0f, 200.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Bool("short-wind-charge-switch-back", "Switch Back", true, "Returns to the previous slot after the throw."),
   Setting::Bool("short-wind-charge-auto-jump", "Auto Jump", true, "Jumps as the wind charge is thrown."),
-  Setting::Float("short-wind-charge-pitch-1", "Pitch 1", 40.0f, 30.0f, 90.0f, 0.5f, 1, "Throws the wind charge at this pitch (degrees)."),
+  Setting::Float("short-wind-charge-pitch-1", "Pitch", 40.0f, 30.0f, 90.0f, 0.5f, 1, "Throws the wind charge at this pitch (degrees)."),
   Setting::Float("short-wind-charge-smoothing", "Smoothing", 0.5f, 0.1f, 2.0f, 0.05f, 2, "Scales the camera rotation speed (x). Lower = slower, more human."),
   }));
   mm.add(Module("silent-aim", "Silent Aim", "Redirects missed hits to hit ones", Category::Combat, Behavior::create("silent-aim"), {

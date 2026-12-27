@@ -1,6 +1,7 @@
 // GRINCH internal mode (Linux): shared state for the in-process native library.
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace grinch { class InternalGame; }
 
@@ -27,5 +28,9 @@ namespace menu {
 void applyTheme(float density); // framebuffer pixels per window pixel
 void render();          // between ImGui::NewFrame and ImGui::Render
 float backdropAlpha();  // blur/dim intensity for the current fade animation
+#ifdef GRINCH_TRACE
+void debugSelect(const std::string& id); // opens the menu with this module selected
+float debugScroll(float y);              // scrolls the settings, returns how far they go
+#endif
 }
 }

@@ -218,6 +218,9 @@ void load() {
 bool handOver(const Result& r) {
   RECT at{};
   GetWindowRect(app.window, &at);
+  // Minimized, a window stands at -32000: the new one would open where nobody sees it.
+  WINDOWPLACEMENT place{ sizeof place };
+  if (IsIconic(app.window) && GetWindowPlacement(app.window, &place)) at = place.rcNormalPosition;
   std::wstring cmd = L"\"" + r.next + L"\" --aktualisiert " + std::to_wstring(r.pid) + L" " + std::to_wstring(at.left) + L" " + std::to_wstring(at.top);
   STARTUPINFOW si{};
   si.cb = sizeof si;

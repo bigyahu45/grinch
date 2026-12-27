@@ -62,6 +62,57 @@ int main() {
   client().aliases.clear();
   CHECK(client().masked("Bob: hi") == "Bob: hi");
 
+  // ---- profiles: any name that is typed can be read again
+  client().init(&k);
+  Client& c = client();
+  Module* aim = c.mm().byId("aim-assist");
+  Setting* speed = aim->find("aim-assist-speed");
+  CHECK(Client::configName(" a/b ") == "ab" && Client::configName("../..").empty() && Client::configName("M\u00fcller") == "M\u00fcller");
+  CHECK(Client::configName(std::string(59, 'x') + "\u00fc" "abc") == std::string(59, 'x'));
+  for (std::string typed : { "a/b", "M\u00fcller", "x.y..z", std::string(300, 'n').c_str() }) {
+    speed->f = 33.f;
+    CHECK(c.saveConfig(typed));
+    speed->f = 1.f;
+    CHECK(c.switchConfig(Client::configName(typed)) && speed->f == 33.f && c.currentConfig == Client::configName(typed));
+  }
+  const auto all = c.listConfigs();
+  CHECK(std::count(all.begin(), all.end(), "ab") == 1 && std::count(all.begin(), all.end(), "M\u00fcller") == 1);
+
+  // a toggle key belongs to its profile, and changes just before the switch are not lost
+  aim->bindKey = 0;
+  c.saveConfig("plain");
+  CHECK(c.switchConfig("ab"));
+  aim->bindKey = 71; speed->f = 44.f;
+  c.scheduleSave();
+  CHECK(c.switchConfig("plain") && aim->bindKey == 0);
+  CHECK(c.switchConfig("ab") && aim->bindKey == 71 && speed->f == 44.f);
+
+  // a damaged profile changes nothing
+  writeFile(dir / "bad.cfg", "rubbish");
+  aim->setEnabled(true);
+  CHECK(!c.switchConfig("bad") && aim->enabled.load() && c.currentConfig == "ab" && aim->bindKey == 71);
+  aim->setEnabled(false);
+
+  // values no menu could have set
+  speed->f = 1e9f; aim->find("aim-assist-target-type")->i = 99; c.menuKey = 0;
+  c.saveConfig("wild");
+  c.menuKey = 344;
+  CHECK(c.switchConfig("wild") && speed->f == speed->max && aim->enumVal("aim-assist-target-type") == "All" && c.menuKey == 344);
+  CHECK(c.mm().byId("item-esp")->find("item-esp-scale")->decimals == 1 && speed->decimals == 0);
+
+  // a letter as menu key can still be typed into the menu's text fields
+  c.menuKey = 77; c.menuOpen = true; c.menuTyping = true;
+  c.handleKey(77, true, false); c.handleKey(77, false, false);
+  CHECK(c.menuOpen.load());
+  c.menuTyping = false;
+  c.handleKey(77, true, false); c.handleKey(77, false, false);
+  CHECK(!c.menuOpen.load());
+
+  Macros names;
+  names.add(); names.add();
+  names.remove(names.list[0].id);
+  CHECK(names.add().name == "Macro 3");
+
   std::printf("%s\n", failures ? "FAILED" : "ok");
   return failures != 0;
 }

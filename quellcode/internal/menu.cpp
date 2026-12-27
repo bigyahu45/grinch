@@ -313,6 +313,10 @@ static void colorPicker(Setting& s) {
 static void settingLabel(ImVec2 p, float maxW, float h, const std::string& label, const std::string& tip) {
   bool cut = false;
   std::string shown = fit(g_fSmall, label, maxW, &cut);
+#ifdef GRINCH_TRACE
+  static std::string told; // each cut label once
+  if (cut && told.find("|" + label + "|") == std::string::npos) { told += "|" + label + "|"; dlogf("LOG cut label: %s -> %s", label.c_str(), shown.c_str()); }
+#endif
   text(ImGui::GetWindowDrawList(), g_fSmall, { p.x, midY(g_fSmall, p.y, h) }, kDim, shown.c_str());
   ImGui::SetCursorScreenPos(p);
   ImGui::Dummy({ std::max(1.f, maxW), h });
@@ -390,7 +394,7 @@ static void settingControl(const std::string& owner, Setting& s, float w) {
           ImGui::PushStyleColor(c, 0u);
       ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 6.f, (h - g_fSmall->FontSize) * 0.5f });
       float v = s.f;
-      if (ImGui::SliderFloat("##f", &v, s.min, s.max, fmt)) { s.f = v; client().scheduleSave(); }
+      if (ImGui::SliderFloat("##f", &v, s.min, s.max, fmt, ImGuiSliderFlags_AlwaysClamp)) { s.f = std::clamp(v, s.min, s.max); client().scheduleSave(); } // rounding may leave the range
       const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
       ImGui::PopStyleVar();
       if (!typing) {
@@ -489,7 +493,8 @@ static bool g_onlyOn = false;
 static int g_doomed = 0;         // macro to delete once its settings are drawn
 static bool g_layout = false;    // the HUD layout editor instead of the window
 static char g_search[96] = "";
-static ImVec2 g_pos{ -1.f, -1.f };
+static ImVec2 g_pos{ -1.f, -1.f };  // where it was dragged to; -1: in the middle
+static ImVec2 g_drawn{ 0.f, 0.f };  // where it is: a small game window moves it, but only for now
 static constexpr ImGuiWindowFlags kBare = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse;
 
@@ -520,12 +525,10 @@ static std::vector<Module*> pageModules(int page, const std::string& q) {
 
 static void selectProfile(const std::string& name) {
   if (!client().worldModulesAvailable()) {
-    client().notify("Load profiles from the title screen or a local world.");
+    client().notify("Load profiles from the title screen or a local world.", theme::ORANGE);
     return;
   }
-  for (auto& m : client().mm().modules)
-    if (m->enabled.load()) m->setEnabled(false);
-  if (client().loadConfig(name)) client().currentConfig = name;
+  if (!client().switchConfig(name)) client().notify("\"" + name + "\" is damaged. Nothing was changed.", theme::ORANGE);
 }
 
 // ---------------------------------------------------------------- module list
@@ -581,7 +584,7 @@ static void moduleRow(Module& m, float w, bool showCategory) {
 static void emptyState(const std::string& title, const std::string& hint, float w) {
   ImVec2 p = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  text(dl, g_fStrong, { p.x + 10.f, p.y + 12.f }, kText, title.c_str());
+  text(dl, g_fStrong, { p.x + 10.f, p.y + 12.f }, kText, fit(g_fStrong, title, w - 20.f).c_str());
   float h = paragraph(dl, g_fSmall, { p.x + 10.f, p.y + 36.f }, std::min(w - 24.f, 380.f), kDim, hint);
   rowEnd(p, w, 48.f + h);
 }
@@ -634,13 +637,15 @@ static void friendsList(float w) {
 
 static void profilesList(float w) {
   static std::string buf;
+  const auto profiles = client().listConfigs();
   if (nameInput("##profile", "Name for a new profile", "Create profile", buf, w)) {
-    client().saveConfig(trim(buf));
-    client().currentConfig = trim(buf);
-    buf.clear();
+    const std::string name = Client::configName(buf);
+    if (name.empty()) client().notify("A profile name needs letters or digits.", theme::ORANGE);
+    else if (std::find(profiles.begin(), profiles.end(), name) != profiles.end()) client().notify("There already is a profile \"" + name + "\".", theme::ORANGE);
+    else if (!client().saveConfig(name)) client().notify("The profile could not be saved.", theme::ORANGE);
+    else { client().currentConfig = name; buf.clear(); }
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const auto profiles = client().listConfigs();
   if (profiles.empty()) emptyState("No saved profiles", "Create one to keep the current modules and settings.", w);
   for (auto& cn : profiles) {
     ImGui::PushID(cn.c_str());
@@ -722,7 +727,7 @@ static void macroList(float w) {
     const float sw = kBox + 20.f, kw = textW(g_fSmall, key.c_str()) + 10.f;
     std::string steps;
     for (auto& s : m.steps) steps += (steps.empty() ? "" : ", ") + stepText(s);
-    if (listRow("##macro", m.name, steps.empty() ? "Nothing to press yet" : steps, g_sel[PMacros] == macroSel(m), m.enabled, w, sw + kw)) {
+    if (listRow("##macro", m.name.empty() ? "Unnamed" : m.name, steps.empty() ? "Nothing to press yet" : steps, g_sel[PMacros] == macroSel(m), m.enabled, w, sw + kw)) {
       g_sel[PMacros] = macroSel(m);
       g_detail = true;
     }
@@ -914,6 +919,19 @@ static void macroEditor(Macro& m, float w) {
   if (changed) client().scheduleSave();
 }
 
+#ifdef GRINCH_TRACE
+static float g_debugScroll = -1.f, g_debugScrollMax = 0.f;
+void debugSelect(const std::string& id) {
+  if (Module* m = client().mm().byId(id.c_str())) {
+    g_page = id == "friends" ? PFriends : id == "macros" ? PMacros : m->category == Category::Options ? PSettings : (int)m->category;
+    g_sel[g_page] = id;
+    g_debugScroll = 0.f;
+    g_detail = true;
+    client().setMenuOpen(true);
+  }
+}
+float debugScroll(float y) { g_debugScroll = y; return g_debugScrollMax; }
+#endif
 static void drawInspector(ImVec2 p, float w, float h, const std::string& id, bool back) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   Module* m = client().mm().byId(id.c_str());
@@ -933,7 +951,7 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   }
   const HudElement* he = m ? hudElement(m->id) : nullptr;
   const bool own = m && (m->id == "friends" || m->id == "macros");
-  std::string title = macro ? macro->name : appearance ? "Appearance" : m->id == "friends" ? "Friend settings" : g_page == PHud && he ? he->label : m->name;
+  std::string title = macro ? (macro->name.empty() ? "Unnamed" : macro->name) : appearance ? "Appearance" : m->id == "friends" ? "Friend settings" : g_page == PHud && he ? he->label : m->name;
   text(dl, g_fTitle, { x, y }, kText, fit(g_fTitle, title, cw - (m && !own ? 34.f : 0.f)).c_str());
   ImGui::PushID(id.c_str());
   if (m && !own) starButton(*m, { x + cw - 26.f, y }, 28.f);
@@ -961,6 +979,10 @@ static void drawInspector(ImVec2 p, float w, float h, const std::string& id, boo
   y += 10.f;
   ImGui::SetCursorScreenPos({ x, y });
   ImGui::BeginChild("##settings", { cw + 14.f, p.y + h - y - 12.f });
+#ifdef GRINCH_TRACE
+  if (g_debugScroll >= 0.f) { ImGui::SetScrollY(g_debugScroll); g_debugScroll = -1.f; }
+  g_debugScrollMax = ImGui::GetScrollMaxY();
+#endif
   if (macro) macroEditor(*macro, cw);
   else if (appearance) appearanceRows(cw);
   else {
@@ -986,9 +1008,15 @@ static void dragWindow(const char* id, ImVec2 p, ImVec2 size) {
   ImGui::SetCursorScreenPos(p);
   ImGui::InvisibleButton(id, { std::max(1.f, size.x), std::max(1.f, size.y) });
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.f)) {
-    g_pos.x += ImGui::GetIO().MouseDelta.x;
-    g_pos.y += ImGui::GetIO().MouseDelta.y;
+    g_pos = { std::max(0.f, g_drawn.x + ImGui::GetIO().MouseDelta.x), std::max(0.f, g_drawn.y + ImGui::GetIO().MouseDelta.y) };
+    g_drawn = g_pos;
   }
+}
+
+// "On" also keeps a row that was switched off just now, but does not start with one.
+static void keepOnlyOn() {
+  if (!g_onlyOn || g_page >= PFavorites) return;
+  if (Module* m = client().mm().byId(g_sel[g_page].c_str()); m && !m->enabled.load()) g_sel[g_page].clear();
 }
 
 static void drawRail(ImVec2 p, float w, float h) {
@@ -1005,7 +1033,7 @@ static void drawRail(ImVec2 p, float w, float h) {
     if (i == PFavorites || i == PFriends) { y += 14.f; }
     ImVec2 a{ p.x + 10.f, y }, b{ p.x + w - 10.f, y + rowH - 2.f };
     ImGui::SetCursorScreenPos(a);
-    if (ImGui::InvisibleButton(kPageNames[i], { b.x - a.x, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); }
+    if (ImGui::InvisibleButton(kPageNames[i], { b.x - a.x, b.y - a.y })) { g_page = i; g_detail = false; g_search[0] = 0; ImGui::ClearActiveID(); keepOnlyOn(); }
     const bool hov = ImGui::IsItemHovered(), sel = g_page == i && !g_search[0];
     if (sel || hov) block(dl, a, b, sel ? kRaised : kHover, false);
     ImFont* f = sel ? g_fStrong : g_fMain;
@@ -1027,11 +1055,15 @@ static void searchBox(ImVec2 p, float w, float h) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   ImGui::SetCursorScreenPos(p);
   ImGui::PushFont(g_fSmall);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 32.f, (h - g_fSmall->FontSize) * 0.5f });
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+  // the text gets the room between the icon and the cross, a long one would run under both
+  const bool icon = ImGui::InvisibleButton("##icon", { 28.f, h });
+  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kInk), kRound);
+  ImGui::SetCursorScreenPos({ p.x + 28.f, p.y });
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 4.f, (h - g_fSmall->FontSize) * 0.5f });
+  ImGui::SetNextItemWidth(w - 28.f - (g_search[0] ? 28.f : 2.f));
+  if (icon || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
   ImGui::InputTextWithHint("##search", "Search modules", g_search, sizeof(g_search));
-  sinkLast();
+  dl->AddRect(p, { p.x + w, p.y + h }, imc(ImGui::IsItemActive() ? kDim : kLine), kRound);
   ImGui::PopStyleVar();
   ImGui::PopFont();
   const ImVec2 c{ p.x + 16.f, p.y + h * 0.5f };
@@ -1071,7 +1103,7 @@ static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mod
       r -= bw;
     } else if (q.empty() && g_page < PFavorites) {
       int k = segments("##filter", { "All", "On" }, g_onlyOn ? 1 : 0, { r - 92.f, top }, 92.f, ch);
-      if (k >= 0) g_onlyOn = k == 1;
+      if (k >= 0) { g_onlyOn = k == 1; keepOnlyOn(); }
       r -= 92.f;
     }
   }
@@ -1107,13 +1139,13 @@ static void drawList(ImVec2 p, float w, float h, const std::vector<Module*>& mod
 static void drawWindow() {
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
   const float W = std::floor(std::min(1060.f, disp.x - 24.f)), H = std::floor(std::min(680.f, disp.y - 24.f));
-  if (g_pos.x < 0.f) g_pos = { std::floor((disp.x - W) * 0.5f), std::floor((disp.y - H) * 0.5f) };
-  g_pos.x = std::clamp(g_pos.x, 0.f, std::max(0.f, disp.x - W));
-  g_pos.y = std::clamp(g_pos.y, 0.f, std::max(0.f, disp.y - H));
+  if (W < 1.f || H < 1.f) return; // minimized
+  g_drawn = g_pos.x < 0.f ? ImVec2((disp.x - W) * 0.5f, (disp.y - H) * 0.5f) : g_pos;
+  g_drawn = { std::floor(std::clamp(g_drawn.x, 0.f, disp.x - W)), std::floor(std::clamp(g_drawn.y, 0.f, disp.y - H)) };
   const bool wide = W >= 800.f;
   const float railW = W >= 900.f ? 172.f : 148.f;
 
-  ImGui::SetNextWindowPos({ std::floor(g_pos.x), std::floor(g_pos.y) }, ImGuiCond_Always);
+  ImGui::SetNextWindowPos(g_drawn, ImGuiCond_Always);
   ImGui::SetNextWindowSize({ W, H }, ImGuiCond_Always);
   ImGui::Begin("##menu", nullptr, kBare);
   ImVec2 p = ImGui::GetWindowPos();
@@ -1136,11 +1168,11 @@ static void drawWindow() {
   else if (sel != kAppearance && !mods.empty() && std::none_of(mods.begin(), mods.end(), [&](Module* m) { return m->id == sel; })) sel = mods[0]->id;
   const bool hasSel = g_page != PProfiles && (sel == kAppearance || g_page == PFriends || g_page == PMacros || !mods.empty() || !q.empty()) && !sel.empty();
 
-  if (wide && hasSel) {
+  if (wide && (hasSel || (g_onlyOn && g_page < PFavorites))) { // an empty "On" list keeps its place, or All would jump away from the mouse
     const float iw = std::min(360.f, std::floor(W * 0.40f));
     drawList(body, bodyW - iw, H, mods, q);
     line(dl, { p.x + W - iw, p.y + 1.f }, { p.x + W - iw, p.y + H - 1.f });
-    drawInspector({ p.x + W - iw, p.y }, iw, H, sel, false);
+    if (hasSel) drawInspector({ p.x + W - iw, p.y }, iw, H, sel, false);
   } else if (g_detail && hasSel) drawInspector(body, bodyW, H, sel, true);
   else drawList(body, bodyW, H, mods, q);
   ImGui::End();
@@ -1224,7 +1256,9 @@ static void drawHudHandles() {
 static void drawLayout() {
   drawHudHandles();
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
-  const char* hint = "Drag HUD elements into place";
+  bool any = false;
+  for (auto& he : kHudElements) if (Module* m = client().mm().byId(he.id)) any |= m->enabled.load();
+  const char* hint = any ? "Drag HUD elements into place" : "Nothing to move yet: switch on an element on the HUD page";
   const float h = 52.f, bw = buttonW("Done"), w = textW(g_fSmall, hint) + bw + 56.f;
   ImGui::SetNextWindowPos({ std::floor((disp.x - w) * 0.5f), disp.y - h - 24.f }, ImGuiCond_Always);
   ImGui::SetNextWindowSize({ w, h }, ImGuiCond_Always);
@@ -1281,7 +1315,7 @@ void render() {
     client().setMenuOpen(false);
     open = false;
   }
-  if (!open) g_captureTarget.clear();
+  if (!open) { g_captureTarget.clear(); client().menuTyping = false; }
   float dt = ImGui::GetIO().DeltaTime;
   g_anim += ((open ? 1.f : 0.f) - g_anim) * std::min(1.f, dt * 16.f);
   if (g_anim < 0.004f && !open) { g_anim = 0.f; g_layout = false; return; }
@@ -1302,6 +1336,7 @@ void render() {
   ImGui::PopFont();
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor(2);
+  client().menuTyping = open && ImGui::GetIO().WantTextInput;
   if (open) stateSave();
 }
 
