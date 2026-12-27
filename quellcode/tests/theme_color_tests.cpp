@@ -137,8 +137,10 @@ int main() {
   }
   s.entities[0].friend_ = true;
   esp.find("player-esp-friend-color")->color = 0xFF445566;
+  s.entities.pop_back();                                 // the item keeps the custom color
   draw(esp);
-  CHECK(!has(0xABCDEF));
+  CHECK(!has(0xABCDEF) && has(0x445566));
+  s.entities.push_back(it);
 
   Module& items = *mm.byId("item-esp");
   items.enabled = true;
