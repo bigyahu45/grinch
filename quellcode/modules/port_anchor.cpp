@@ -1145,10 +1145,60 @@ struct AutoObbyCrystalB : Behavior {
   uint64_t target_ = 0;
   Vec3 obby_, crystal_;
   std::vector<Vec3> cands_;
-  bool hasTarget(const GameSnapshot& s, const EntityInfo** out) {
+  Vec3 startPos_; // where the target stood when this sequence began
+  void abort(Module& m, const char* why) {
+    phase_ = Idle;
+    if (m.bval("auto-obby-crystal-debug-aborts")) client().notify(std::string("Auto Obby Crystal: ") + why);
+  }
+  static Vec3 capped(Vec3 v, float most) { float l = v.length(); return l > most ? v * (most / l) : v; }
+  // the target's position a few ticks ahead (Predict Target)
+  static Vec3 lead(Module& m, const GameSnapshot& s, const EntityInfo& t) {
+    if (!m.bval("auto-obby-crystal-predict-target")) return t.pos;
+    float ticks = m.fval("auto-obby-crystal-predict-ticks") + s.self.ping / 50.f * m.fval("auto-obby-crystal-predict-ping-bonus");
+    return t.pos + capped((t.pos - t.prevPos) * ticks, m.fval("auto-obby-crystal-predict-max-offset"));
+  }
+  static Vec3 selfLead(Module& m, const GameSnapshot& s) {
+    if (!m.bval("auto-obby-crystal-predict-self")) return s.self.pos;
+    return s.self.pos + capped((s.self.pos - s.self.prevPos) * m.fval("auto-obby-crystal-self-predict-ticks"),
+                               m.fval("auto-obby-crystal-self-predict-max-offset"));
+  }
+  // Path Lookahead: does the target walk into this cell within that many ticks?
+  static bool inPath(const EntityInfo& t, const Vec3& c, int ticks) {
+    Vec3 v = t.pos - t.prevPos;
+    if (Vec3(v.x, 0, v.z).length() < 0.03f) return false;
+    for (int i = 1; i <= ticks; i++) {
+      Vec3 p = t.pos + v * (float)i;
+      float hw = t.size.x * .5f;
+      if (p.x + hw > c.x && p.x - hw < c.x + 1.f && p.z + hw > c.z && p.z - hw < c.z + 1.f && p.y + t.size.y > c.y && p.y < c.y + 1.f) return true;
+    }
+    return false;
+  }
+  // Momentum Mode: how well a blast at ctr pushes the target the wanted way, -1..1
+  static float momentum(const std::string& mode, Game& g, const GameSnapshot& s, const EntityInfo& t, const Vec3& ctr) {
+    if (mode == "None") return 0.f;
+    Vec3 cell = blockCoord(t.pos), want;
+    if (mode == "Away From Self") want = t.pos - s.self.pos;
+    else if (mode == "Toward Center") want = Vec3(cell.x + .5f, 0, cell.z + .5f) - t.pos;
+    else { // the closest one-block hole around them
+      float best = 1e9f;
+      for (int dx = -3; dx <= 3; dx++)
+        for (int dz = -3; dz <= 3; dz++) {
+          Vec3 h(cell.x + dx, cell.y - 1, cell.z + dz);
+          if (!airAt(g, h) || !solidAt(g, h + Vec3(1, 0, 0)) || !solidAt(g, h + Vec3(-1, 0, 0)) ||
+              !solidAt(g, h + Vec3(0, 0, 1)) || !solidAt(g, h + Vec3(0, 0, -1))) continue;
+          Vec3 d(h.x + .5f - t.pos.x, 0, h.z + .5f - t.pos.z);
+          if (d.length() < best) { best = d.length(); want = d; }
+        }
+    }
+    want.y = 0;
+    Vec3 push(t.pos.x - ctr.x, 0, t.pos.z - ctr.z);
+    if (want.length() < 0.05f || push.length() < 0.05f) return 0.f;
+    return want.normalized().dot(push.normalized());
+  }
+  bool hasTarget(Module& m, const GameSnapshot& s, const EntityInfo** out) {
     const EntityInfo* t = byHandle(s, target_);
-    if (t && !t->dead && isEnemyOf(s, *t, false) && distTo(s, *t) <= 12.f) { *out = t; return true; }
-    const EntityInfo* nt = playerTarget(s, 12.f);
+    if (t && !t->dead && isEnemyOf(s, *t, false) && distTo(s, *t) <= m.fval("auto-obby-crystal-max-target-distance")) { *out = t; return true; }
+    const EntityInfo* nt = playerTarget(s, m.fval("auto-obby-crystal-target-range"));
     if (nt) { target_ = nt->handle; *out = nt; return true; }
     return false;
   }
@@ -1157,7 +1207,7 @@ struct AutoObbyCrystalB : Behavior {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     const EntityInfo* t = nullptr;
-    if (!hasTarget(s, &t)) { phase_ = Idle; return; }
+    if (!hasTarget(m, s, &t)) { if (phase_ != Idle) abort(m, "no target in range"); return; }
     // candidate search (also feeds the render pass)
     cands_.clear();
     float minDmg = m.fval("auto-obby-crystal-min-damage");
@@ -1173,17 +1223,14 @@ struct AutoObbyCrystalB : Behavior {
         if (!existing && (!airAt(g, below) || cellHasPlayer(s, below) || !placeVia(g, below, tmp))) continue;
         if (cellHasPlayer(s, c) || cellHasPlayer(s, Vec3(c.x, c.y + 1, c.z))) continue; // no room for the crystal
         Vec3 ctr(c.x + .5f, c.y + .5f, c.z + .5f);
-        // lead moving targets
-        Vec3 tp = t->pos;
-        if (m.bval("auto-obby-crystal-predict-target")) {
-          Vec3 v = t->pos - t->prevPos;
-          float lead = std::min(m.fval("auto-obby-crystal-predict-max-offset"),
-                               (v * m.fval("auto-obby-crystal-predict-ticks")).length() + s.self.ping / 50.f);
-          (void)lead;
-          tp = t->pos + v * m.fval("auto-obby-crystal-predict-ticks");
-        }
+        if (!existing && inPath(*t, below, (int)m.fval("auto-obby-crystal-path-lookahead"))) continue;
+        if (!inUseReach(s, below)) continue;
+        EntityInfo cr; // the crystal has to be hittable afterwards
+        cr.pos = Vec3(c.x + .5f, c.y, c.z + .5f); cr.size = Vec2(2.f, 2.f);
+        if (m.enumVal("auto-obby-crystal-break-mode") != "Manual" && AutoHitCrystalB::boxDist(s, cr) > m.fval("auto-obby-crystal-reach")) continue;
+        Vec3 tp = lead(m, s, *t), sp = selfLead(m, s);
         float dmg = blastDamage(g, s, ctr, kPowerCrystal, blastTarget(*t, &tp));
-        float self = blastDamage(g, s, ctr, kPowerCrystal, blastSelf(s));
+        float self = blastDamage(g, s, ctr, kPowerCrystal, blastSelf(s, &sp));
         if (dmg < minDmg || self > maxSelf) continue;
         if (m.bval("auto-obby-crystal-anti-suicide") && self >= s.self.health + s.self.absorption) continue;
         cands_.push_back(c);
@@ -1203,10 +1250,12 @@ struct AutoObbyCrystalB : Behavior {
         if (m.bval("auto-obby-crystal-prefer-existing-obby") && obbyAt(g, Vec3(c.x, c.y - 1, c.z))) score += 1.f;
         score -= m.fval("auto-obby-crystal-yaw-change-weight") *
                  std::min(std::abs(wrapDegrees(anglesYaw(s, ctr) - s.self.yaw)), m.fval("auto-obby-crystal-yaw-change-cap"));
+        score += m.fval("auto-obby-crystal-momentum-weight") * 2.f * momentum(m.enumVal("auto-obby-crystal-momentum-mode"), g, s, *t, ctr);
         if (score > bestScore) { bestScore = score; best = c; }
       }
       obby_ = Vec3(best.x, best.y - 1, best.z);
       crystal_ = best;
+      startPos_ = t->pos;
       if (obbyAt(g, obby_)) { phase_ = PlaceCrystal; } // existing obby: skip straight to the crystal
       else if (m.bval("auto-obby-crystal-only-existing-obby")) return;
       else phase_ = PlaceObby;
@@ -1216,12 +1265,12 @@ struct AutoObbyCrystalB : Behavior {
     case PlaceObby: {
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-place-delay"))) return;
       // mid-sequence aborts: target ran
-      const EntityInfo* tt = byHandle(s, target_);
-      if (!tt || tt->pos.distTo(t->pos) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { phase_ = Idle; return; }
+      if (t->pos.distTo(startPos_) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { abort(m, "obsidian: target moved away"); return; }
       if (!airAt(g, obby_)) { phase_ = PlaceCrystal; return; }
       Swapper sw;
-      if (hotbarFind(s.self, "obsidian") < 0 && !holdingLike(s.self, "obsidian")) { phase_ = Idle; return; }
+      if (hotbarFind(s.self, "obsidian") < 0 && !holdingLike(s.self, "obsidian")) { abort(m, "obsidian: none in the hotbar"); return; }
       if (!sw.swapTo(g, s.self, "obsidian") && !holdingLike(s.self, "obsidian")) return; // switch pending: retry
+      if (!m.bval("auto-obby-crystal-fast-swap") && !holdingLike(s.self, "obsidian")) return; // place on the next tick
       bool silent = m.bval("auto-obby-crystal-rotate-silently");
       if (silent) { // aimed for the click only; the camera is put back right after
         float yaw, pitch; anglesTo(s.self.eye, Vec3(obby_.x + .5f, obby_.y + 1.f, obby_.z + .5f), yaw, pitch);
@@ -1238,10 +1287,14 @@ struct AutoObbyCrystalB : Behavior {
     }
     case PlaceCrystal: {
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-place-delay"))) return;
-      if (!obbyAt(g, obby_) || !airAt(g, crystal_)) { phase_ = Idle; return; }
+      if (!obbyAt(g, obby_) || !airAt(g, crystal_)) { abort(m, "crystal: the spot is gone"); return; }
+      if (t->pos.distTo(startPos_) > m.fval("auto-obby-crystal-mid-sequence-movement-tolerance")) { abort(m, "crystal: target moved away"); return; }
+      Vec3 at(crystal_.x + .5f, crystal_.y + .5f, crystal_.z + .5f), tp = lead(m, s, *t);
+      if (blastDamage(g, s, at, kPowerCrystal, blastTarget(*t, &tp)) < minDmg * m.fval("auto-obby-crystal-mid-sequence-damage-tolerance")) { abort(m, "crystal: too little damage now"); return; }
       Swapper sw;
-      if (hotbarFind(s.self, "end_crystal") < 0 && !holdingLike(s.self, "end_crystal")) { phase_ = Idle; return; }
+      if (hotbarFind(s.self, "end_crystal") < 0 && !holdingLike(s.self, "end_crystal")) { abort(m, "crystal: none in the hotbar"); return; }
       if (!sw.swapTo(g, s.self, "end_crystal") && !holdingLike(s.self, "end_crystal")) return; // switch pending: retry
+      if (!m.bval("auto-obby-crystal-fast-swap") && !holdingLike(s.self, "end_crystal")) return; // place on the next tick
       bool silent = m.bval("auto-obby-crystal-rotate-silently");
       if (silent) { // aimed for the click only; the camera is put back right after
         float yaw, pitch; anglesTo(s.self.eye, Vec3(obby_.x + .5f, obby_.y + 1.f, obby_.z + .5f), yaw, pitch);
@@ -1263,7 +1316,7 @@ struct AutoObbyCrystalB : Behavior {
       if (bm == "Manual") return;
       if (!step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay"))) return;
       for (auto* c : allOf(s, EntKind::Crystal, 6.f)) {
-        if (s.self.eye.distTo(c->pos) > m.fval("auto-obby-crystal-reach") + 1.5f) continue;
+        if (AutoHitCrystalB::boxDist(s, *c) > m.fval("auto-obby-crystal-reach")) continue;
         if (bm == "SwapAttack") {
           Swapper sw;
           if (!sw.swapTo(g, s.self, "sword") && !sw.swapTo(g, s.self, "axe")) break;
@@ -1280,7 +1333,7 @@ struct AutoObbyCrystalB : Behavior {
         return;
       }
       // no crystal yet: keep waiting a break-delay cycle before re-searching
-      if (step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay") * 4)) { phase_ = Idle; }
+      if (step_.elapsed(rangeMs(m, "auto-obby-crystal-break-delay") * 4 + 200)) abort(m, "break: no crystal in reach");
       return;
     }
     }
