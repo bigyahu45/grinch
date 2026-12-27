@@ -1750,9 +1750,15 @@ struct AutoSafeCartB : Behavior {
       Vec3 d = Vec3(selfC.x - cartC.x, 0, selfC.z - cartC.z);
       if (d.length() > 0.01f) d = d.normalized();
       Vec3 cell(cartC.x + (int)std::round(d.x), cartC.y, cartC.z + (int)std::round(d.z));
-      if (!airAt(g, cell)) cell = Vec3(cartC.x, cartC.y + 1, cartC.z);
+      if (!airAt(g, cell) || cellHasPlayer(s, cell)) cell = Vec3(cartC.x, cartC.y + 1, cartC.z);
       if (!airAt(g, cell)) { covered_[e.handle] = (int)m.fval("auto-safe-cart-max-blocks"); continue; }
-      const char* frags[] = {"log", "planks", "cobblestone", "obsidian"};
+      if (m.enumVal("auto-safe-cart-mode") == "Legit") { // only the spot you look at
+        Vec3 look;
+        if (!lookPlaceCell(g, s, look) || look.x != cell.x || look.y != cell.y || look.z != cell.z) continue;
+      }
+      float yaw, pitch; anglesTo(s.self.eye, cell + Vec3(.5f, .5f, .5f), yaw, pitch);
+      if (!silentFovOk(s, yaw, m.fval("auto-safe-cart-fov"))) continue;
+      const std::string swap = m.enumVal("auto-safe-cart-swap");
       const char* wants[4] = {
         m.bval("auto-safe-cart-blocks-logs") ? "log" : nullptr,
         m.bval("auto-safe-cart-blocks-planks") ? "planks" : nullptr,
@@ -1763,13 +1769,14 @@ struct AutoSafeCartB : Behavior {
       bool ok = false;
       for (auto* w : wants) {
         if (!w) continue;
-        if (sw.swapTo(g, s.self, w) || holdingLike(s.self, w)) { ok = true; break; }
+        if (holdingLike(s.self, w) || (swap != "None" && sw.swapTo(g, s.self, w))) { ok = true; break; }
       }
       if (!ok) continue;
       if (placeAt(g, cell)) {
         covered_[e.handle] = placed + 1;
         step_.reset();
       }
+      if (swap == "Silent") sw.back(g, s.self); // same tick
       return;
     }
     // prune dead carts
