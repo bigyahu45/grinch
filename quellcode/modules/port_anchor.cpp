@@ -120,6 +120,22 @@ inline bool lookPlaceCell(Game& g, const GameSnapshot& s, Vec3& out) {
   }
   return false;
 }
+// Would this anchor's blast kill us? A totem in the offhand or in the slot we explode with survives it.
+inline bool anchorKills(Game& g, const GameSnapshot& s, const Vec3& c, const std::string& explodeItem) {
+  if (contains(s.self.offhand.itemName, "totem_of_undying") || contains(explodeItem, "totem_of_undying")) return false;
+  return blastDamage(g, s, Vec3(c.x + .5f, c.y + .5f, c.z + .5f), kPowerAnchor, blastSelf(s)) >= s.self.health + s.self.absorption;
+}
+inline bool inUseReach(const GameSnapshot& s, const Vec3& c) {
+  return s.self.eye.distTo(Vec3(c.x + .5f, c.y + 1.f, c.z + .5f)) <= 4.5f;
+}
+inline int chargeOf(Game& g, const Vec3& c) { return g.anchorChargeAt(Vec3(c.x + .5f, c.y + .5f, c.z + .5f)); }
+// Glowstone in hand would only add a charge: change to any other slot first. False = not there yet.
+inline bool handForExplode(Game& g, const GameSnapshot& s, const void* owner) {
+  if (!holdingLike(s.self, "glowstone")) return true;
+  for (int i = 0; i < 9; i++)
+    if (!contains(s.self.hotbar[i].itemName, "glowstone")) { invq::hold(g, s.self, i, 600, owner); break; }
+  return false;
+}
 // Right-click a block cell center on its top face (anchor charge / detonate / cart steps).
 inline void useOnTop(Game& g, const Vec3& c) { g.useItemOn(Vec3(c.x + .5f, c.y + 1.f, c.z + .5f), c, 1); }
 
@@ -234,15 +250,17 @@ struct AnchorExploderB : Behavior {
       for (auto& c : ringCells(base, 3)) {
         if (!anchorAt(g, c)) continue;
         if (m.bval("anchor-exploder-only-own-anchors") && !isOwnAnchor(c)) continue;
+        if (!inUseReach(s, c)) continue;
         anchor_ = c; phase_ = Charge; step_.reset();
         if (grinchDebugOn()) dlogf("exploder: found anchor %.0f %.0f %.0f", c.x, c.y, c.z);
         return;
       }
       return;
     }
+    if (!inUseReach(s, anchor_)) { phase_ = Idle; return; } // walked away
     if (phase_ == Charge) {
       { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; return; } }
-      if (m.bval("anchor-exploder-glowstone")) {
+      if (m.bval("anchor-exploder-glowstone") && chargeOf(g, anchor_) <= 0) { // one charge is enough
         Swapper sw;
         if (m.enumVal("anchor-exploder-glowstone-swap") == "Swap") {
           if (!sw.swapTo(g, s.self, "glowstone")) {
@@ -266,10 +284,14 @@ struct AnchorExploderB : Behavior {
       if (t && t->hurtTime > 0) return; // enemy still invulnerable, hold fire
     }
     if (!m.bval("anchor-exploder-explode")) { phase_ = Idle; return; }
+    if (chargeOf(g, anchor_) == 0) { phase_ = Idle; return; } // nothing to explode yet
     {
       Swapper sw;
       int slot = (int)m.fval("anchor-exploder-explode-slot") - 1;
-      if (m.enumVal("anchor-exploder-explode-swap") == "Swap" && slot >= 0 && slot < 9 && slot != s.self.hotbarIndex) {
+      bool swap = m.enumVal("anchor-exploder-explode-swap") == "Swap" && slot >= 0 && slot < 9;
+      if (anchorKills(g, s, anchor_, swap ? s.self.hotbar[slot].itemName : s.self.heldName)) return; // hold until we are safe
+      if (!swap && holdingLike(s.self, "glowstone")) return; // would only add a charge
+      if (swap && slot != s.self.hotbarIndex) {
         sw.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
         if (!invq::hold(g, s.self, slot)) return; // switch pending: retry next tick
       }
