@@ -184,7 +184,7 @@ namespace {
 struct HitEffectB : Behavior {
   struct P { float x, y, vx, vy; uint64_t born; };
   std::vector<P> parts_;
-  std::unordered_map<uint64_t, float> prevHp_;
+  std::unordered_map<uint64_t, int> pops_; // totems seen so far
   uint64_t lastSeen_ = 0, lastFrame_ = 0;
 
   void spawn(Vec2 c, int n, float speedScale) {
@@ -196,7 +196,7 @@ struct HitEffectB : Behavior {
   }
 
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !s.inGame) { parts_.clear(); prevHp_.clear(); return; }
+    if (!m.enabled.load() || !s.inGame) { parts_.clear(); pops_.clear(); return; }
     uint64_t now = nowMs();
     float dt = lastFrame_ ? (float)(now - lastFrame_) / 1000.f : 0.016f;
     if (dt > 0.1f) dt = 0.1f;
@@ -209,19 +209,19 @@ struct HitEffectB : Behavior {
       spawn(Vec2((float)s.windowW * 0.5f, (float)s.windowH * 0.5f), (int)m.fval("hit-effect-amount"), 1.f);
     }
 
-    // totem pops: health snap to exactly 1 with a big drop before it
     if (m.bval("hit-effect-totem-pop")) {
       for (auto& e : s.entities) {
         if (e.kind != EntKind::Player || e.dead) continue;
-        auto it = prevHp_.find(e.handle);
-        if (it != prevHp_.end() && it->second > 3.5f && e.health >= 0.95f && e.health <= 1.05f) {
+        const int n = pops::count(e.handle);
+        auto it = pops_.find(e.handle);
+        if (it != pops_.end() && n > it->second) {
           Vec2 p;
           if (w2s(s, aimPoint(s, e, false), p))
             spawn(p, (int)(m.fval("hit-effect-amount") * 2.f), 1.3f);
         }
-        prevHp_[e.handle] = e.health;
+        pops_[e.handle] = n;
       }
-      if (prevHp_.size() > 128) prevHp_.clear();
+      if (pops_.size() > 128) pops_.clear();
     }
 
     // physics + draw
@@ -456,11 +456,11 @@ struct TotemAnimationB : Behavior {
   // pop itself with a burst whose speed/fade follow the Speed setting.
   struct P { float x, y, vx, vy; uint64_t born; };
   std::vector<P> parts_;
-  std::unordered_map<uint64_t, float> prevHp_;
+  std::unordered_map<uint64_t, int> pops_; // totems seen so far
   uint64_t lastFrame_ = 0;
 
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
-    if (!m.enabled.load() || !s.inGame) { parts_.clear(); prevHp_.clear(); return; }
+    if (!m.enabled.load() || !s.inGame) { parts_.clear(); pops_.clear(); return; }
     uint64_t now = nowMs();
     float dt = lastFrame_ ? (float)(now - lastFrame_) / 1000.f : 0.016f;
     if (dt > 0.1f) dt = 0.1f;
@@ -469,8 +469,9 @@ struct TotemAnimationB : Behavior {
 
     for (auto& e : s.entities) {
       if (e.kind != EntKind::Player || e.dead) continue;
-      auto it = prevHp_.find(e.handle);
-      if (it != prevHp_.end() && it->second > 3.5f && e.health >= 0.95f && e.health <= 1.05f) {
+      const int n = pops::count(e.handle);
+      auto it = pops_.find(e.handle);
+      if (it != pops_.end() && n > it->second) {
         Vec2 p;
         if (w2s(s, aimPoint(s, e, false), p)) {
           for (int i = 0; i < 24; i++) {
@@ -480,9 +481,9 @@ struct TotemAnimationB : Behavior {
           }
         }
       }
-      prevHp_[e.handle] = e.health;
+      pops_[e.handle] = n;
     }
-    if (prevHp_.size() > 128) prevHp_.clear();
+    if (pops_.size() > 128) pops_.clear();
 
     float lifeMs = 500.f / (speed > 0.1f ? speed : 0.1f);
     std::vector<P> alive;
