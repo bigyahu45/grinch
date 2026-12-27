@@ -25,11 +25,13 @@ int g_draws = 0;
 bool g_running = false;
 std::string g_case;
 size_t g_toasts = 0;
+std::string g_tl; uint64_t g_t0 = 0;
 
 void hit(const char* what, const std::string& arg = "") {
   if (!g_running) return;
   g_actions[what]++;
   if (!arg.empty()) g_last[what] = arg;
+  g_tl += " " + std::to_string(nowMs() - g_t0) + ":" + what + (arg.empty() ? "" : "(" + arg + ")");
 }
 std::string n(double v) { char b[32]; std::snprintf(b, sizeof b, "%.4g", v); return b; }
 
@@ -114,7 +116,7 @@ void run(const std::string& line) {
   else if (op == "key") { int k = 0, d = 0; in >> k >> d; client().handleKey(k, d != 0, true); g.setKey(k, d != 0); }
   else if (op == "mouse") {
     int b = 0, d = 0; in >> b >> d;
-    client().handleMouseButton(b, d != 0);
+    if (!client().handleMouseButton(b, d != 0) && d) { hit("swallowed"); return; } // a module kept it from the game
     g.setKey(keys::K_MOUSE_LEFT + b, d != 0);
     if (d && b == 0) { uint64_t t = g.crosshairEntity(); if (t) g.attack(t); else g.leftClick(); }
     if (d && b == 1) g.useItem();
@@ -140,7 +142,7 @@ void run(const std::string& line) {
   }
   else if (op == "log") {
     std::string feet = g.blockNameAt(client().snap().self.pos), al;
-    for (auto& it : client().snap().self.hotbar) feet += "," + it.itemName + "/" + it.display + "x" + std::to_string(it.count);
+    for (int i = 0; i < 9; i++) { auto& it = client().snap().self.hotbar[i]; if (!it.empty) feet += " " + std::to_string(i) + ":" + it.itemName + "x" + std::to_string(it.count); }
     for (auto& a : client().aliases) al += " " + a.first + "->" + a.second;
     dlogf("LOG %s | %s | feet=%s |%s", g_case.c_str(), scene().c_str(), feet.c_str(), al.c_str());
   }
@@ -152,6 +154,21 @@ void run(const std::string& line) {
     e->CallVoidMethod(mc::mc(), e->GetMethodID(m, "method_1507", "(Lnet/minecraft/class_437;)V"), scr);
   }
   else if (op == "macros") { std::string j; std::getline(in, j); client().macros.load(nlohmann::json::parse(j)); }
+  else if (op == "block") { // block x1 y1 z1 [x2 y2 z2]: every non-air block in the box
+    int a[6]; int n = 0; while (n < 6 && in >> a[n]) n++; if (n == 3) for (int i = 0; i < 3; i++) a[3 + i] = a[i];
+    std::string o;
+    for (int y = a[1]; y <= a[4]; y++) for (int x = a[0]; x <= a[3]; x++) for (int z = a[2]; z <= a[5]; z++) {
+      Vec3 p(x + .5f, y + .5f, z + .5f); std::string b = g.blockNameAt(p);
+      if (!b.empty()) { o += " " + std::to_string(x) + "/" + std::to_string(y) + "/" + std::to_string(z) + "=" + b; if (b == "respawn_anchor") o += "#" + std::to_string(g.anchorChargeAt(p)); }
+    }
+    dlogf("LOG %s BLOCKS +%d%s", g_case.c_str(), (int)(nowMs() - g_t0), o.c_str());
+  }
+  else if (op == "ents") {
+    std::string o; for (auto& e : client().snap().entities) o += " " + e.typeName + "@" + n(e.pos.x) + "/" + n(e.pos.y) + "/" + n(e.pos.z) + (e.kind == EntKind::Player ? "hp" + n(e.health) + (e.blocking ? "B" : "") : "");
+    dlogf("LOG %s ENTS +%d%s | hp%.1f held%d rot%.1f/%.1f%s y%.2f v%.2f/%.2f/%.2f", g_case.c_str(), (int)(nowMs() - g_t0), o.c_str(), client().snap().self.health, client().snap().self.hotbarIndex, client().snap().self.yaw, client().snap().self.pitch, client().snap().self.usingItem ? " USING" : "", client().snap().self.pos.y, client().snap().self.velocity.x, client().snap().self.velocity.y, client().snap().self.velocity.z);
+  }
+  else if (op == "set") { std::string id, kv; in >> id; if (Module* m = client().mm().byId(id.c_str())) while (in >> kv) { size_t q = kv.find('='); if (Setting* s = m->find((id + "-" + kv.substr(0, q)).c_str())) applyText(*s, kv.substr(q + 1)); } }
+  else if (op == "on" || op == "off") { std::string id; in >> id; if (Module* m = client().mm().byId(id.c_str())) client().setModuleEnabled(m, op == "on"); }
   else if (op == "slot") { int s = 0; in >> s; g.setHotbar(s); }
   else if (op == "begin") {
     allOff();
@@ -167,7 +184,7 @@ void run(const std::string& line) {
       if (!s) s = m->find((g_case + "-" + k).c_str());
       if (s) applyText(*s, v); else dlogf("CASE %s | no setting %s", g_case.c_str(), k.c_str());
     }
-    g_actions.clear(); g_last.clear(); g_draws = 0;
+    g_actions.clear(); g_last.clear(); g_draws = 0; g_tl.clear(); g_t0 = nowMs();
     client().notifications.clear();
     m->setEnabled(true);
     g_running = true;
@@ -186,6 +203,7 @@ void run(const std::string& line) {
     const GameSnapshot& s = client().snap();
     dlogf("CASE %s |%s | draw=%d |%s | hp=%.1f held=%s off=%s | %s -> %s", g_case.c_str(), out.c_str(), g_draws, toast.c_str(),
           s.self.health, s.self.heldName.c_str(), s.self.offhand.itemName.c_str(), g_begin.c_str(), scene().c_str());
+    dlogf("LOG TL%s on=%d", g_tl.substr(0, 900).c_str(), (int)client().mm().isModuleEnabled(g_case.c_str()));
     if (int f = client().renderFlags()) dlogf("FLAGS %s %d", g_case.c_str(), f);
     allOff();
   }
