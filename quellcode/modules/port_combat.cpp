@@ -46,6 +46,40 @@ struct Swapper {
   void finish(Game& g, const PlayerInfo& p, bool swapBack) { swapBack ? back(g, p) : keep(); }
 };
 
+// An item taken into the hand, from the hotbar or out of the inventory, until back() returns it.
+struct Borrowed {
+  bool out = false;
+  int invSlot = -1, invHot = -1; // inventory SWAP pair (-1 = a hotbar hold)
+  bool take(Game& g, const GameSnapshot& s, const char* frag, bool fromInventory) {
+    int slot = hotbarFind(s.self, frag);
+    if (slot >= 0) {
+      // short until the switch lands: a module turned off in between leaves no hold behind
+      if (!invq::hold(g, s.self, slot, 600, this)) return false;
+      invq::hold(g, s.self, slot, 3600000, this);
+      invSlot = invHot = -1;
+      return out = true;
+    }
+    int inv = fromInventory && !s.onScreen ? invFind(s.self, frag) : -1; // another screen has other slot numbers
+    if (inv < 0) return false;
+    invSlot = inv; invHot = s.self.hotbarIndex;
+    swapToHotbar(g, inv, invHot);
+    return out = true;
+  }
+  bool back(Game& g, const GameSnapshot& s) { // false = not now, a screen is open
+    if (!out) return true;
+    if (invSlot >= 0 && s.onScreen) return false;
+    if (invSlot >= 0) g.clickSlot(invSlot, invHot, "SWAP");
+    else invq::release(g, s.self);
+    out = false;
+    return true;
+  }
+  // the player moved to another slot: return the item, not the slot
+  void leave(Game& g, const GameSnapshot& s) {
+    if (out && invSlot < 0) { invq::keep(); out = false; }
+    else back(g, s);
+  }
+};
+
 // Distance from our eye to the nearest point of an entity's hitbox (the reference's
 // eye-to-hitbox reach check, stricter than center distance).
 inline float eyeToBox(const GameSnapshot& s, const EntityInfo& e) {
@@ -800,57 +834,42 @@ REGISTER_BEHAVIOR(HitboxesB, "hitboxes");
 // ==================================================================== Instant Crossbow
 namespace {
 struct InstantCrossbowB : Behavior {
-  bool done_ = false;          // swapped out
-  bool wasUsing_ = false;      // crossbow charge was held last tick
-  bool fired_ = false;         // release seen, restore scheduled
-  uint64_t backAt_ = 0;
-  int prevSlot_ = -1;          // hotbar restore
-  int invSlot_ = -1, invHot_ = -1; // inventory SWAP pair
+  Borrowed bow_;
+  bool seen_ = false;          // the crossbow has been in hand
+  uint64_t pressAt_ = 0;       // right click that may be the shot
+  bool charging_ = false;      // that click drew the crossbow instead
+  uint64_t backAt_ = 0;        // shot seen, restore scheduled
 
-  void onEnable(Module& m) override { reset(); (void)m; }
-  void onDisable(Module& m) override { reset(); (void)m; }
-  void reset() { done_ = false; wasUsing_ = false; fired_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; backAt_ = 0; }
-
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
+  void onEnable(Module&) override { bow_ = {}; reset(); }
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) bow_.back(*g, client().snap());
+    reset();
+  }
+  void reset() { seen_ = charging_ = false; pressAt_ = backAt_ = 0; }
+  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
+    if (!m.enabled.load() || button != 1 || !down || s.onScreen || !seen_ || backAt_) return;
+    pressAt_ = nowMs();
+    charging_ = false;
+  }
+  // frame pass: drawing with a quick tap is over before the next 20 Hz tick
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load() || !s.inGame || client().gameplayPaused()) return;
-
-    if (!done_) {
-      // one-shot: silently swap the crossbow in the moment the module arms.
-      int slot = hotbarFind(s.self, "crossbow");
-      if (slot >= 0) {
-        prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-        invq::hold(g, s.self, slot, 3600000, this); // held until the shot restores it
-        done_ = true;
-      } else if (m.bval("instant-crossbow-from-inventory")) {
-        int inv = invFind(s.self, "crossbow");
-        if (inv >= 0) {
-          invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-          swapToHotbar(g, inv, s.self.hotbarIndex);
-          done_ = true;
-        }
-      }
+    if (!bow_.out) {
+      bow_.take(g, s, "crossbow", m.bval("instant-crossbow-from-inventory"));
       return;
     }
-
-    if (fired_) { // restore the pre-module slot shortly after the shot
-      if (nowMs() >= backAt_) {
-        if (prevSlot_ >= 0) invq::release(g, s.self);
-        else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-        reset();
-        client().setModuleEnabled(&m, false); // one-shot: the next bind press arms it again
-      }
+    if (backAt_) { // restore the pre-module slot shortly after the shot
+      if (nowMs() < backAt_ || !bow_.back(g, s)) return;
+      client().setModuleEnabled(&m, false); // one-shot: the next bind press arms it again
       return;
     }
-
-    // watched the charge: using -> not using means the crossbow fired.
     if (holdingLike(s.self, "crossbow")) {
-      if (wasUsing_ && !s.self.usingItem) { fired_ = true; backAt_ = nowMs() + 100; }
-      wasUsing_ = s.self.usingItem;
-    } else if (wasUsing_) { // the user moved it away before firing: restore now
-      wasUsing_ = false;
-      if (prevSlot_ >= 0) invq::release(g, s.self);
-      else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-      reset();
+      seen_ = true;
+      // a loaded crossbow shoots at once, an empty one starts drawing (and is in use)
+      if (s.self.usingItem) charging_ = true;
+      if (pressAt_ && !charging_ && nowMs() - pressAt_ >= 100) backAt_ = nowMs();
+    } else if (seen_ && !s.onScreen) { // you switched away yourself: your slot stays
+      bow_.leave(g, s);
       client().setModuleEnabled(&m, false);
     }
   }
