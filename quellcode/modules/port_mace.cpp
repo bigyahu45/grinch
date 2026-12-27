@@ -349,42 +349,45 @@ namespace {
 struct MacePotB : Behavior {
   Timer step_;
   Swapper swap_;
-  int thrown_ = 0;
-  bool done_ = false;
-  void onEnable(Module&) override { thrown_ = 0; done_ = false; }
+  uint64_t thrownAt_[2] = {}; // speed, strength
+  static constexpr uint64_t kLastsMs = 90000; // the shortest splash potion of the two
+  void onEnable(Module&) override { thrownAt_[0] = thrownAt_[1] = 0; }
+  void onDisable(Module&) override { if (Game* g = client().game()) swap_.back(*g, client().snap().self); }
+  // hotbar slot of a splash potion of that kind, by its shown name (English, German)
+  static int find(const PlayerInfo& p, int kind) {
+    for (int i = 0; i < 9; i++) {
+      const ItemStackInfo& it = p.hotbar[i];
+      if (it.empty || !contains(lower(it.itemName), "splash_potion")) continue; // a drinkable one is not thrown
+      std::string dn = lower(it.display);
+      if (kind == 0 ? contains(dn, "speed") || contains(dn, "swift") || contains(dn, "schnelligkeit")
+                    : contains(dn, "strength") || contains(dn, "rke")) return i;
+    }
+    return -1;
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (done_) return;
+    if (s.self.health <= 0.f) thrownAt_[0] = thrownAt_[1] = 0; // the effects are gone
+    int slot = -1, kind = 0;
+    for (; kind < 2; kind++)
+      if ((!thrownAt_[kind] || nowMs() - thrownAt_[kind] >= kLastsMs) && (slot = find(s.self, kind)) >= 0) break;
     // pot while diving on a target (self-buff before the smash lands)
-    const EntityInfo* t = playerTarget(s, 12.f);
-    if (!t || s.self.onGround || s.self.velocity.y > -0.1f) return;
+    bool dive = !s.self.onGround && s.self.velocity.y <= -0.1f && playerTarget(s, 12.f);
+    if (slot < 0 || !dive) { // done, or nothing to throw: back to the weapon
+      swap_.back(g, s.self);
+      if (slot < 0 && (thrownAt_[0] || thrownAt_[1]) && m.bval("mace-pot-auto-disable")) client().setModuleEnabled(&m, false);
+      return;
+    }
     if (!step_.elapsed((uint64_t)m.fval("mace-pot-delay"))) return;
-    // find a splash potion (prefer speed/strength by display name)
-    int slot = -1;
-    for (int i = 0; i < 9; i++) {
-      const ItemStackInfo& it = s.self.hotbar[i];
-      if (it.empty || !contains(lower(it.itemName), "potion")) continue;
-      std::string dn = lower(it.display);
-      if (contains(dn, "speed") || contains(dn, "swift") || contains(dn, "strength") || contains(dn, "schnelligkeit") || contains(dn, "rke")) { slot = i; break; }
-      if (slot < 0) slot = i;
-    }
-    if (slot < 0) return;
-    if (slot != s.self.hotbarIndex) {
+    if (slot != s.self.hotbarIndex || swap_.prevSlot >= 0) {
       if (swap_.prevSlot < 0) swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      if (!invq::hold(g, s.self, slot, 3600000, this)) return; // switch pending: retry next tick
+      if (!invq::hold(g, s.self, slot, 2000, this)) return; // switch pending: retry next tick
     }
-    float pitch = m.fval("mace-pot-pitch");
-    rot::snap(s.self.yaw, pitch); // throw at our own feet while falling
+    rot::snap(s.self.yaw, m.fval("mace-pot-pitch")); // throw at our own feet while falling
     g.useItem();
     rot::snap(s.self.yaw, s.self.pitch);
-    thrown_++;
+    thrownAt_[kind] = nowMs();
     step_.reset();
-    if (thrown_ >= 2) { // speed + strength
-      swap_.back(g, s.self);
-      done_ = true;
-      if (m.bval("mace-pot-auto-disable")) m.setEnabled(false);
-    }
   }
 };
 REGISTER_BEHAVIOR(MacePotB, "mace-pot");
