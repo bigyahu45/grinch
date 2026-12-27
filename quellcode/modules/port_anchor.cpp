@@ -1757,7 +1757,8 @@ struct AutoSafeCartB : Behavior {
       float dmg = blastDamage(g, s, e.pos, tntCartPower(e), blastSelf(s));
       if (dmg < m.fval("auto-safe-cart-min-damage")) continue;
       if (dmg <= m.fval("auto-safe-cart-max-damage")) continue;
-      int placed = covered_.count(e.handle) ? covered_[e.handle] : 0;
+      if (!covered_.count(e.handle)) { covered_[e.handle] = 0; step_.reset(); return; } // first seen: wait Delay once
+      int placed = covered_[e.handle];
       if (placed >= (int)m.fval("auto-safe-cart-max-blocks")) continue;
       // cover the cell between the cart and us
       Vec3 cartC = blockCoord(e.pos), selfC = blockCoord(s.self.pos);
