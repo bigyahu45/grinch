@@ -1075,24 +1075,18 @@ REGISTER_BEHAVIOR(KillAuraB, "kill-aura");
 namespace {
 // A swing at air empties the attack charge, here and on the server, so the next hit is weak.
 // Only not making that swing keeps the charge: the click never reaches the game.
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
-    // attack speed 16 = the 1.9 miss-swing recovery no longer gates the next hit
-    // (the closest native expression of the reference's cooldown-reset skip).
-    Module* o = client().mm().byId("options");
-    bool noHitDelay = o && o->enabled.load() && o->bval("options-no-hit-delay");
-    if (m.bval("no-miss-delay-in-combat-only")) {
-      bool inCombat = bestTarget(s, "Players", m.fval("no-miss-delay-range"), 180.f, false) != nullptr;
-      if (!inCombat) { g.setAttackSpeed(4.f); return; } // out of combat: fully vanilla
-    }
-    bool vanilla = nowMs() < vanillaUntil_ && !noHitDelay; // options' own setting dominates
-    g.setAttackSpeed(vanilla ? 4.f : 16.f);
-  }
-  void onDisable(Module& m) override {
-    if (Game* g = client().game()) g->setAttackSpeed(4.f);
-    vanillaUntil_ = 0;
-    (void)m;
+struct NoMissDelayB : Behavior {
+  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !down || button != 0 || !s.inGame || s.onScreen) return;
+    Game* g = client().game();
+    if (!g || g->crosshairEntity() != 0) return; // the click hits
+    const std::string& h = s.self.heldName; // a spear's click is its jab, that one stays
+    if (!contains(h, "sword") && !contains(h, "_axe") && !contains(h, "mace") && !contains(h, "trident")) return;
+    Vec3 hit, end = s.self.eye + mcLookDir(s.self.yaw, s.self.pitch) * 5.f;
+    if (firstSolidOnSegment(*g, s.self.eye, end, hit)) return; // mining
+    if (rng().next01() * 100.f < m.fval("no-miss-delay-humanize")) return; // this one stays vanilla
+    if (m.bval("no-miss-delay-in-combat-only") && !bestTarget(s, "Players", m.fval("no-miss-delay-range"), 180.f, false)) return;
+    client().swallowClick();
   }
 };
 REGISTER_BEHAVIOR(NoMissDelayB, "no-miss-delay");
