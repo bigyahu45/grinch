@@ -427,7 +427,8 @@ struct ShieldRendererB : Behavior {
     Vec3 off(m.fval("shield-renderer-x-offset"), m.fval("shield-renderer-y-offset"), m.fval("shield-renderer-z-offset"));
     Vec3 scl(m.fval("shield-renderer-x-scale"), m.fval("shield-renderer-y-scale"), m.fval("shield-renderer-z-scale"));
 
-    if (m.bval("shield-renderer-render-self") && s.self.usingItem) {
+    auto shield = [](const std::string& a, const std::string& b) { return contains(a, "shield") || contains(b, "shield"); };
+    if (m.bval("shield-renderer-render-self") && s.self.usingItem && shield(s.self.heldName, s.self.offhand.itemName)) {
       Vec3 p = s.self.pos;
       Box3 b{Vec3(p.x - 0.3f, p.y, p.z - 0.3f), Vec3(p.x + 0.3f, p.y + 1.8f, p.z + 0.3f)};
       drawOne(dl, s, b, off, scl, col);
@@ -435,9 +436,8 @@ struct ShieldRendererB : Behavior {
     for (auto& e : s.entities) {
       if (e.kind != EntKind::Player || e.dead) continue;
       if (distTo(s, e) > 24.f) continue;
-      // Normal/Broken only mark raised shields; Always marks everyone (held items
-      // of other players aren't in the snapshot, so it can't filter holders).
-      if (mode != "Always" && !e.usingItem) continue;
+      // Always marks everyone who holds a shield, Normal/Broken only raised ones
+      if (!shield(e.mainHand, e.offHand) || (mode != "Always" && !e.usingItem)) continue;
       drawOne(dl, s, entBox(e, 0.f), off, scl, col);
     }
   }
