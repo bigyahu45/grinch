@@ -497,29 +497,26 @@ namespace {
 struct ShieldDrainB : Behavior {
   FallTracker fall_;
   Swapper swap_;
-  bool swapped_ = false;
-  void onDisable(Module&) override { swapped_ = false; }
+  void onDisable(Module& m) override {
+    if (Game* g = client().game()) swap_.finish(*g, client().snap().self, m.bval("shield-drain-silent"));
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     float fall = fall_.update(s.self);
     const EntityInfo* t = playerTarget(s, m.fval("shield-drain-max-range"));
-    bool target = t && horizDist(s.self.pos, t->pos) <= m.fval("shield-drain-horizontal-target-dist");
+    bool target = t && atk::shieldUp(*t) && horizDist(s.self.pos, t->pos) <= m.fval("shield-drain-horizontal-target-dist");
     if (m.bval("shield-drain-only-on-crosshair") && t)
       target = target && g.crosshairEntity() == t->handle;
-    if (!target || !t) {
-      if (swapped_ && m.bval("shield-drain-silent")) swap_.back(g, s.self); // target stopped shielding
-      swapped_ = false;
+    if (!target) { // target stopped shielding: Silent goes back to your slot, else the mace stays out
+      swap_.finish(g, s.self, m.bval("shield-drain-silent"));
       return;
     }
     if (m.bval("shield-drain-pause-on-ground") && s.self.onGround) return;
     if (m.fval("shield-drain-min-fall-distance") > 0.f && fall < m.fval("shield-drain-min-fall-distance")) return;
-    if (m.bval("shield-drain-require-mace")) {
-      if (!holdingLike(s.self, "mace") && !swapped_) {
-        if (!m.bval("shield-drain-auto-swap")) return;
-        if (swap_.swapTo(g, s.self, "mace")) swapped_ = true;
-      }
-    }
+    bool mace = holdingLike(s.self, "mace");
+    if (m.bval("shield-drain-auto-swap") && (!mace || swap_.prevSlot >= 0)) mace = swap_.swapTo(g, s.self, "mace"); // renews the hold
+    if (m.bval("shield-drain-require-mace") && !mace) return;
     if (!atk::mayAttack(50)) return; // shared swing gate (the burst itself is one module's tick)
     int clicks = (int)m.fval("shield-drain-clicks-per-tick");
     for (int i = 0; i < clicks; i++) g.attack(t->handle);
