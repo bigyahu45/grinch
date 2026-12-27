@@ -78,6 +78,7 @@ struct ItemStackInfo {
   int count = 1;
   float damage = 0;        // durability damage
   bool enchanted = false;
+  bool block = false;      // a BlockItem: it can be placed
   bool empty = true;
   int density = 0, breach = 0; // maces only
 };

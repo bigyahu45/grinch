@@ -223,7 +223,7 @@ bool init() {
     {&C_Mc, M::Mc::kClass}, {&C_Lp, M::Lp::kClass}, {&C_Acp, M::Acp::kClass}, {&C_Cl, M::Cl::kClass},
     {&C_Ent, M::Ent::kClass}, {&C_Liv, M::Liv::kClass}, {&C_Pl, M::Pl::kClass}, {&C_Opt, M::Opt::kClass},
     {&C_Key, M::Key::kClass}, {&C_Oi, M::Oi::kClass}, {&C_Gm, M::Gm::kClass}, {&C_Inv, M::Inv::kClass},
-    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass}, {&C_Fls, M::Fls::kClass},
+    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Bki, M::Bki::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass}, {&C_Fls, M::Fls::kClass},
     {&C_Block, M::Block::kClass}, {&C_Gr, M::Gr::kClass}, {&C_Cam, M::Cam::kClass}, {&C_Ms, M::Ms::kClass},
     {&C_Ct, M::Ct::kClass},
     {&C_Trm, M::Trm::kClass}, {&C_Atr, M::Atr::kClass}, {&C_Amap, M::Amap::kClass}, {&C_Ainst, M::Ainst::kClass},
@@ -808,6 +808,11 @@ static ItemStackInfo readStack(jobject stack) {
   r.damage = (float)callInt(stack, M_Is_getDamageValue); // ()I descriptor: read as int
   r.enchanted = callBool(stack, M_Is_isEnchanted);
   r.itemName = itemStackName(stack);
+  if (jobject item = e->CallObjectMethod(stack, M_Is_getItem)) {
+    r.block = e->IsInstanceOf(item, C_Bki);
+    e->DeleteLocalRef(item);
+  }
+  clearEx();
   if (r.enchanted && isId(r.itemName, "mace")) {
     GearInfo g;
     readEnchants(stack, g);
@@ -907,10 +912,7 @@ static void fillPlayer(PlayerInfo& p, jobject pl) {
     p.holdingWeapon = contains(held.itemName, "sword") || contains(held.itemName, "trident") ||
                      contains(held.itemName, "mace") ||
                      (axesAreWeapons && contains(held.itemName, "axe"));
-    p.holdingBlock = contains(held.itemName, "block") || contains(held.itemName, "wool") || contains(held.itemName, "planks") ||
-                    contains(held.itemName, "dirt") || contains(held.itemName, "stone") || contains(held.itemName, "sand") ||
-                    contains(held.itemName, "glass") || contains(held.itemName, "obsidian") || contains(held.itemName, "wood") ||
-                    contains(held.itemName, "cobblestone");
+    p.holdingBlock = held.block;
     p.holdingProjectile = contains(held.itemName, "pearl") || contains(held.itemName, "snowball") ||
                           contains(held.itemName, "egg") || contains(held.itemName, "bow") ||
                           contains(held.itemName, "trident") || contains(held.itemName, "potion") ||

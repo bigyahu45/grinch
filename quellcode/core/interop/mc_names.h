@@ -498,6 +498,9 @@ namespace Is {
 }
 
 // net.minecraft.world.item.Items
+namespace Bki {
+  constexpr const char* kClass = "net.minecraft.class_1747";
+}
 namespace Itm {
   constexpr const char* kClass = "net.minecraft.class_1802";
   constexpr const char* sf_ENDER_PEARL = "field_8634";
