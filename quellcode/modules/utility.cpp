@@ -169,8 +169,10 @@ struct FastPlaceB : Behavior {
     // (vanilla resets the field to 4 after every placement)
     if (now >= nextRollMs_) {
       nextRollMs_ = now + 90;
-      cur_ = rng().irange(0, 2);
+      int lo = (int)m.fval("fast-place-min-speed"), hi = (int)m.fval("fast-place-max-speed");
+      cur_ = rng().irange(std::min(lo, hi), std::max(lo, hi));
     }
+    if (m.bval("fast-place-blocks-only") && !snap.self.holdingBlock) return;
     game.setRightClickDelay(cur_);
   }
   void onDisable(Module&) override {
@@ -759,9 +761,10 @@ struct RightClickerB : Behavior {
     if (!invOk) { holding_ = false; return; }
     if (m.bval("right-clicker-ignore-left-click") && client().mouseDown(0)) { holding_ = false; return; }
     const ItemStackInfo& held = snap.self.hotbar[snap.self.hotbarIndex];
-    if (m.bval("right-clicker-blocks-only") && !snap.self.holdingBlock) { holding_ = false; return; }
-    if (m.bval("right-clicker-wool-only") && (!snap.self.holdingBlock || !contains(held.itemName, "wool"))) { holding_ = false; return; }
-    if (m.bval("right-clicker-projectiles") && !snap.self.holdingProjectile) { holding_ = false; return; }
+    // Projectiles adds to Blocks only (on by default): both at once never fit any item
+    bool wool = m.bval("right-clicker-wool-only"), blocks = wool || m.bval("right-clicker-blocks-only"), proj = m.bval("right-clicker-projectiles");
+    bool fits = (blocks && held.block && (!wool || contains(held.itemName, "wool"))) || (proj && snap.self.holdingProjectile);
+    if ((blocks || proj) && !fits) { holding_ = false; return; }
 
     if (!client().mouseDown(1)) { holding_ = false; return; } // only while the user holds right click
     uint64_t now = nowMs();
@@ -773,7 +776,8 @@ struct RightClickerB : Behavior {
     if (now < nextMs_) return;
     game.useItem();
     // the reference: the click interval is re-sampled from a random CPS on every click
-    double cps = rng().range(12.0, 16.0);
+    double lo = m.fval("right-clicker-min-cps"), hi = m.fval("right-clicker-max-cps");
+    double cps = std::max(0.5, rng().range(std::min(lo, hi), std::max(lo, hi)));
     nextMs_ = now + (uint64_t)(1000.0 / cps);
   }
 };

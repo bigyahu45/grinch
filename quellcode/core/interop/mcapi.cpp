@@ -2221,7 +2221,8 @@ void InternalGame::setRightClickDelay(int ticks) {
   JNIEnv* e = jvm::env;
   jobject m = mc::mc();
   if (!m) return;
-  e->SetIntField(m, F::F_Mc_rightClickDelay, (jint)ticks);
+  // only ever shorter: written every frame, a delay above 0 would never run out
+  if (e->GetIntField(m, F::F_Mc_rightClickDelay) > ticks) e->SetIntField(m, F::F_Mc_rightClickDelay, (jint)ticks);
 }
 
 void InternalGame::setNoJumpDelay(int ticks) {
