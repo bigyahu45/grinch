@@ -96,7 +96,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Float("velocity-max-kite","Max kite",101.0f, 100.0f, 200.0f, 1.0f, 0, "Maximum velocity to apply when running from a player (as a percentage) - set to 100 to disable")
   }));
   mm.add(Module("lag-range", "Lag Range", "", Category::Combat, Behavior::create("lag-range"), {
-  Setting::Float("lag-range-weapons-only","Weapons only",62.0f, 1.0f, 1000.0f, 1.0f, 0, "Only lag while holding a weapon")
+  Setting::Float("lag-range-weapons-only","Lag time",62.0f, 1.0f, 1000.0f, 1.0f, 0, "How long your packets are held each time (ms), while you hold a weapon and an enemy is 3 to 6 blocks away")
   }));
   mm.add(Module("misplace", "Misplace", "", Category::Combat, Behavior::create("misplace"), {
   Setting::Bool("misplace-disadvantage-mode","Disadvantage mode",false, "Move players further away from you to make them appear as they are cheating"),

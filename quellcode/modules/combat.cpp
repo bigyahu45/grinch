@@ -651,26 +651,25 @@ namespace {
 // distance. Held without an end the server saw nothing of us at all.
 struct LagRangeB : Behavior {
   bool lagging_ = false;
+  uint64_t changedMs_ = 0;
+  void set(Game& game, bool on) {
+    if (on == lagging_) return;
+    lagging_ = on;
+    changedMs_ = nowMs();
+    setFakeLagging(on);
+    game.holdFakeLag(on);
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) {
-      if (lagging_) { game.holdFakeLag(false); lagging_ = false; }
-      return;
-    }
-    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) return;
-    float range = m.fval("lag-range-weapons-only"); // slider is the lag range (blocks)
-    const EntityInfo* t = bestTarget(snap, "Players", range, 180.f, true);
-    float d = t ? distTo(snap, *t) : 0.f;
-    bool want = t && d >= 3.f && d <= range;
-    if (want != lagging_) {
-      lagging_ = want;
-      setFakeLagging(want);
-    }
-    game.holdFakeLag(lagging_);
+    if (!m.enabled.load()) return;
+    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) { set(game, false); return; }
+    const EntityInfo* t = holdingWeaponX(snap) ? bestTarget(snap, "Players", 6.f, 180.f, true) : nullptr;
+    if (!t || distTo(snap, *t) < 3.f) { set(game, false); return; }
+    // the slider's id is older than its meaning: it is the time one hold takes (ms)
+    uint64_t since = nowMs() - changedMs_;
+    if (since >= (lagging_ ? (uint64_t)m.fval("lag-range-weapons-only") : 100)) set(game, !lagging_);
   }
   void onDisable(Module&) override {
-    if (Game* g = client().game()) g->holdFakeLag(false);
-    lagging_ = false;
-    setFakeLagging(false);
+    if (Game* g = client().game()) set(*g, false);
   }
 };
 REGISTER_BEHAVIOR(LagRangeB, "lag-range");
