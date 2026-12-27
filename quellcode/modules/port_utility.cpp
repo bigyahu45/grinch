@@ -404,30 +404,47 @@ REGISTER_BEHAVIOR(AutoJumpResetB, "auto-jump-reset");
 namespace {
 struct AutoLootB : Behavior {
   KeyEdge key_;
-  bool active_ = false;
+  bool active_ = false, driving_ = false;
   uint64_t until_ = 0, nextDrop_ = 0;
 
+  void stop(Game& g) { // only when we were the ones walking: the player's own keys stay his
+    if (driving_) releaseDriveKeys(g);
+    driving_ = false;
+  }
   void onDisable(Module& m) override {
-    if (Game* g = client().game()) releaseDriveKeys(*g);
+    if (Game* g = client().game()) stop(*g);
     active_ = false;
     (void)m;
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) { releaseDriveKeys(g); return; }
+    if (!s.inGame || s.onScreen || client().gameplayPaused()) { stop(g); return; }
 
     int bind = m.kval("auto-loot-key");
     if (bind) {
       if (key_.pressed(bind)) { active_ = !active_; if (active_) until_ = nowMs() + 8000; }
     } else active_ = true; // unbound: run while the module is on
     if (active_ && until_ && nowMs() > until_) active_ = false;
-    if (!active_) { releaseDriveKeys(g); return; }
+    if (!active_) { stop(g); return; }
+
+    int totems = 0, pearls = 0; // pearls in stacks
+    auto count = [&](const ItemStackInfo& it) {
+      if (it.empty) return;
+      if (contains(it.itemName, "totem")) totems += it.count;
+      if (contains(it.itemName, "ender_pearl")) pearls++;
+    };
+    for (auto& it : s.self.hotbar) count(it);
+    for (auto& it : s.self.mainInv) count(it);
+    count(s.self.offhand);
+    const int maxTotems = (int)m.fval("auto-loot-min-totems"), maxPearls = (int)m.fval("auto-loot-min-pearls");
 
     // walk to the nearest ground item
     const EntityInfo* best = nullptr;
     float bd = 16.f;
     for (auto& e : s.entities) {
       if (e.kind != EntKind::Item || e.dead) continue;
+      // enough of it: running after it would only undo the drop below
+      if (contains(e.itemId, "totem") ? totems >= maxTotems : contains(e.itemId, "ender_pearl") && pearls >= maxPearls) continue;
       float d = distTo(s, e);
       if (d < bd) { bd = d; best = &e; }
     }
@@ -435,26 +452,18 @@ struct AutoLootB : Behavior {
       float yaw, pitch;
       anglesTo(s.self.eye, effPos(s, *best), yaw, pitch);
       driveKeys(g, s, yaw);
+      driving_ = true;
       return;
     }
-    releaseDriveKeys(g);
+    stop(g);
 
     // loot caps: drop the extras once everything is picked up
     if (nowMs() < nextDrop_) return;
-    int totems = 0, pearls = 0;
-    for (auto& it : s.self.hotbar) {
-      std::string n = lower(it.itemName);
-      if (contains(n, "totem")) totems += it.count;
-      if (contains(n, "pearl")) pearls += it.count;
+    bool totem = contains(s.self.heldName, "totem") && totems > maxTotems;
+    if (totem || (contains(s.self.heldName, "ender_pearl") && pearls > maxPearls)) {
+      g.dropHeld(true);
+      nextDrop_ = nowMs() + 250 + rangeMs(m, "auto-loot-delay"); // 250: until the slot reads empty
     }
-    for (auto& it : s.self.mainInv) {
-      std::string n = lower(it.itemName);
-      if (contains(n, "totem")) totems += it.count;
-      if (contains(n, "pearl")) pearls += it.count;
-    }
-    std::string hn = lower(s.self.heldName);
-    if (contains(hn, "totem") && totems > (int)m.fval("auto-loot-min-totems")) { g.dropHeld(false); nextDrop_ = nowMs() + 300; }
-    else if (contains(hn, "pearl") && pearls > (int)m.fval("auto-loot-min-pearls")) { g.dropHeld(false); nextDrop_ = nowMs() + 300; }
   }
 };
 REGISTER_BEHAVIOR(AutoLootB, "auto-loot");
