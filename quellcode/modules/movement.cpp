@@ -28,15 +28,16 @@ struct BridgeAssistB : Behavior {
     if (m.bval("bridge-assist-require-sneak") && !snap.self.sneaking) { release(game); return; }
     if (m.bval("bridge-assist-ground-check") && !snap.self.onGround) { release(game); return; }
 
-    // extrapolate where we will be; the reference checks the 3 blocks under that column
-    float ahead = blatant ? 0.45f : 0.25f;
-    ahead += m.fval("bridge-assist-edge-offset");
-    Vec3 next = snap.self.pos + snap.self.velocity * ahead;
-    bool floor = game.blockAt(Vec3(snap.self.pos.x, snap.self.pos.y - 1.2f, snap.self.pos.z));
-    for (int i = 1; i <= 3 && !floor; i++) // any solid within 3 below -> still safe
+    // where we will be, plus the edge offset; the reference checks the 3 blocks under that column
+    Vec3 v = snap.self.velocity;
+    v.y = 0;
+    float speed = v.length();
+    Vec3 next = snap.self.pos + v * (blatant ? 0.45f : 0.25f);
+    if (speed > 0.001f) next = next + v * (m.fval("bridge-assist-edge-offset") / speed);
+    bool floor = false;
+    for (int i = 0; i < 3 && !floor; i++) // the block we stand on first; any solid within 3 below is still safe
       floor = game.blockAt(Vec3(next.x, snap.self.pos.y - 0.2f - (float)i, next.z));
-    bool moving = snap.self.velocity.length() > 0.03f;
-    bool want = moving && !floor;
+    bool want = !floor;
     if (want != sneaking_) {
       game.setKey(keys::K_LEFT_SHIFT, want);
       sneaking_ = want;
