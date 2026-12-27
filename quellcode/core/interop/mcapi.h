@@ -121,6 +121,7 @@ public:
   int anchorChargeAt(const Vec3& pos) override;
   void setAttackSpeed(float speed) override;
   void finishDestroy() override;
+  void removeEntity(uint64_t handle) override;
   int pingMs() override { return 0; }
   unsigned activityCapabilities() override;
   uint64_t activityWorld() override;

@@ -78,6 +78,7 @@ struct ItemStackInfo {
   int count = 1;
   float damage = 0;        // durability damage
   bool enchanted = false;
+  bool block = false;      // a BlockItem: it can be placed
   bool empty = true;
   int density = 0, breach = 0; // maces only
 };
@@ -256,6 +257,7 @@ public:
   virtual void setAttackSpeed(float speed) {}                  // Options: no-hit-delay (attack_speed base)
   virtual void finishDestroy() {}                             // Fast Break: instantly finish the block being mined
 
+  virtual void removeEntity(uint64_t handle) {}               // on our screen only, never the one we ride
   // HUD queries
   virtual int pingMs() { return 0; }
 

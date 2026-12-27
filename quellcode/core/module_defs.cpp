@@ -325,10 +325,10 @@ void register_builtin_modules(ModuleManager& mm) {
   mm.add(Module("fast-place", "Fast Place", "", Category::Utility, Behavior::create("fast-place"), {
 
   }));
-  mm.add(Module("block-in", "Block-in", "", Category::Utility, Behavior::create("block-in"), {
+  mm.add(Module("block-in", "Block-in", "Builds blocks around you", Category::Utility, Behavior::create("block-in"), {
   Setting::Key("block-in-key","Key",0, "Key bind to trigger block-in"),
-  Setting::Bool("block-in-bed-finder","Bed finder",false, "Find the closest bed and block-in towards it"),
-  Setting::Bool("block-in-center-crosshair","Center crosshair",true, "Aim towards the nearest bed or back to where you were aiming if no bed is found"),
+  Setting::Bool("block-in-bed-finder","Bed finder",false, "Block in the closest bed instead of yourself"),
+  Setting::Bool("block-in-center-crosshair","Center crosshair",true, "Turn towards each block while placing, then back to where you were aiming"),
   Setting::Bool("block-in-lock-input","Lock input",false, "Disallow pressing of movement keys while blocking in"),
   Setting::Float("block-in-speed","Speed",15.0f, 1.0f, 100.0f, 1.0f, 0, "Speed of aiming towards blocks"),
   Setting::Float("block-in-place-delay","Place delay",2.0f, 0.0f, 10.0f, 1.0f, 0, "Delay for placing blocks")
@@ -345,8 +345,8 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Key("macros-golden-head","Golden head",0, "Key to trigger the golden head macro. Set to none to disable the golden head macro"),
   Setting::Key("macros-golden-apple","Golden apple",0, "Key to trigger the golden apple macro. Set to none to disable the golden apple macro"),
   Setting::Key("macros-health-potion","Health potion",0, "Key to trigger the health potion macro. Set to none to disable the health potion macro"),
-  Setting::Float("macros-min-health","Min health",19.0f, 1.0f, 20.0f, 1.0f, 0, "Health threshold to trigger the health potion macro, set to 20 to allow any health value. Default is 13 (7 hearts)"),
-  Setting::Float("macros-rod","Rod",150.0f, 0.0f, 500.0f, 1.0f, 0, "Key to trigger the rod macro. Set to none to disable the rod macro")
+  Setting::Float("macros-min-health","Min health",19.0f, 1.0f, 20.0f, 1.0f, 0, "Health threshold to trigger the health potion macro, set to 20 to allow any health value. Default is 19"),
+  Setting::Float("macros-rod","Rod",150.0f, 0.0f, 500.0f, 1.0f, 0, "With a fishing rod in hand any of these keys casts it and reels it in after this time (ms)")
   }));
   mm.add(Module("auto-item", "Auto Item", "", Category::Utility, Behavior::create("auto-item"), {
   Setting::Bool("auto-item-require-sneak","Require sneak",false, "Only switch tools while sneaking"),

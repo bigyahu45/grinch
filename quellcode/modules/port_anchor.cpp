@@ -1124,9 +1124,19 @@ REGISTER_BEHAVIOR(AutoHitCrystalB, "auto-hit-crystal");
 namespace {
 struct CrystalOptimizerB : Behavior {
   std::set<uint64_t> seen_;
+  uint64_t hitAt_ = 0;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    (void)m; (void)g;
+    (void)m;
     if (!s.inGame) return;
+    // a crystal we hit is gone at once, not only when the server says so. One tick later: a
+    // click of your own reaches the game after us
+    const CombatShared& c = combat();
+    if (c.attackAtMs != hitAt_ && nowMs() - c.attackAtMs >= 60) {
+      hitAt_ = c.attackAtMs;
+      const EntityInfo* e = nowMs() - hitAt_ < 500 ? byHandle(s, c.attackHandle) : nullptr;
+      if (e && e->kind == EntKind::Crystal) g.removeEntity(e->handle);
+    }
+    if (seen_.size() > 512) seen_.clear();
     // attack each crystal the instant it appears -- no reaction delay at all
     for (auto& e : s.entities) {
       if (e.kind != EntKind::Crystal || e.dead) continue;
@@ -1685,7 +1695,7 @@ struct CartRefillB : Behavior {
     if (!delay_.elapsed((uint64_t)m.fval("cart-refill-delay"))) return;
     int src = invFind(s.self, "tnt_minecart");
     if (src < 0) return;
-    g.clickSlot(src, slot, "SWAP");
+    g.clickSlot(mainMenuSlot(s, src - 9), slot, "SWAP");
     delay_.reset();
   }
   bool snapOpen(const GameSnapshot& s) { return s.onScreen; }

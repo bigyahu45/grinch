@@ -31,6 +31,7 @@ JC(Ds); // damage events
 // frame that ran init returns, so runtime users (setGamma's Double, the netty
 // config lookup) would dereference a stale ref frames later. Promote to global.
 static jclass C_Iterable = nullptr, C_Iterator = nullptr, C_GameProfile = nullptr, C_NettyChannel = nullptr, C_List = nullptr;
+static jclass C_Bki = nullptr; // BlockItem
 static jclass C_Double = nullptr, C_Gpr = nullptr, C_NettyConfig = nullptr;
 static jclass C_Integer = nullptr; // boxed Integer -> intValue for state property reads
 static jclass C_UUID = nullptr;    // UUID.version() for anti-bot
@@ -93,7 +94,7 @@ DECL_M(Mc, getDeltaTracker);
 DECL_M(Ent, setDeltaMovement); DECL_M(Ent, isAlive); DECL_M(Ent, makeBoundingBox); DECL_M(Ent, getEyeHeight);
 DECL_M(Ent, distanceToSqr); DECL_M(Ent, isSpectator); DECL_M(Ent, isInvisible);
 DECL_M(Ent, isSprinting); DECL_M(Ent, setSprinting); DECL_M(Ent, getEyePosition); DECL_M(Ent, isInWater); DECL_M(Ent, isPassenger);
-DECL_M(Ent, setRot); DECL_M(Ent, getYRot); DECL_M(Ent, getXRot); DECL_M(Ent, isShiftKeyDown); DECL_M(Ent, isOnFire);
+DECL_M(Ent, setRot); DECL_M(Ent, getYRot); DECL_M(Ent, getXRot); DECL_M(Ent, isShiftKeyDown); DECL_M(Ent, isOnFire); DECL_M(Ent, discard); DECL_F(Ent, vehicle);
 DECL_M(Liv, getHealth); DECL_M(Liv, getMaxHealth); DECL_M(Liv, getMainHandItem); DECL_M(Liv, getOffhandItem); DECL_M(Liv, getArmorValue);
 DECL_M(Liv, isDeadOrDying); DECL_M(Liv, getAttributes); DECL_M(Liv, swing); DECL_M(Liv, isUsingItem); DECL_M(Liv, isBlocking);
 DECL_M(Pl, getInventory); DECL_M(Pl, getFoodData); DECL_M(Pl, getAbilities); DECL_M(Pl, getGameProfile); DECL_M(Pl, closeContainer);
@@ -112,7 +113,7 @@ DECL_M(Trm, setTickRate); DECL_M(Trm, tickrate);
 DECL_M(Amap, getInstance); DECL_M(Ainst, setBaseValue); DECL_M(Ainst, getBaseValue); DECL_M(Ainst, getValue);
 DECL_M(Cc, clearMessages);
 DECL_M(Gui, getChat); DECL_M(Gui, getGuiTicks);
-DECL_M(Scr, onClose);
+DECL_M(Scr, onClose); DECL_F(Dtt, msPerTick);
 DECL_M(Acm, getSlot);
 DECL_M(Slot, hasItem); DECL_M(Slot, getItem);
 DECL_M(Sb, addPlayerTeam); DECL_M(Sb, addPlayerToTeam); DECL_M(Sb, getPlayerTeam); DECL_M(Sb, getPlayersTeam); DECL_M(Sb, removePlayerFromTeam);
@@ -223,7 +224,7 @@ bool init() {
     {&C_Mc, M::Mc::kClass}, {&C_Lp, M::Lp::kClass}, {&C_Acp, M::Acp::kClass}, {&C_Cl, M::Cl::kClass},
     {&C_Ent, M::Ent::kClass}, {&C_Liv, M::Liv::kClass}, {&C_Pl, M::Pl::kClass}, {&C_Opt, M::Opt::kClass},
     {&C_Key, M::Key::kClass}, {&C_Oi, M::Oi::kClass}, {&C_Gm, M::Gm::kClass}, {&C_Inv, M::Inv::kClass},
-    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass}, {&C_Fls, M::Fls::kClass},
+    {&C_Is, M::Is::kClass}, {&C_Itm, M::Itm::kClass}, {&C_Bki, M::Bki::kClass}, {&C_Blk, M::Blk::kClass}, {&C_Bsb, M::Bsb::kClass}, {&C_Fls, M::Fls::kClass},
     {&C_Block, M::Block::kClass}, {&C_Gr, M::Gr::kClass}, {&C_Cam, M::Cam::kClass}, {&C_Ms, M::Ms::kClass},
     {&C_Ct, M::Ct::kClass},
     {&C_Trm, M::Trm::kClass}, {&C_Atr, M::Atr::kClass}, {&C_Amap, M::Amap::kClass}, {&C_Ainst, M::Ainst::kClass},
@@ -351,7 +352,7 @@ bool init() {
   BIND_M(Ent, setDeltaMovement); BIND_M(Ent, isAlive); BIND_M(Ent, makeBoundingBox); BIND_M(Ent, getEyeHeight);
   BIND_M(Ent, distanceToSqr); BIND_M(Ent, isSpectator); BIND_M(Ent, isInvisible);
   BIND_M(Ent, isSprinting); BIND_M(Ent, setSprinting); BIND_M(Ent, getEyePosition); BIND_M(Ent, isInWater); BIND_M(Ent, isPassenger);
-  BIND_M(Ent, setRot); BIND_M(Ent, getYRot); BIND_M(Ent, getXRot); BIND_M(Ent, isShiftKeyDown); BIND_M(Ent, isOnFire);
+  BIND_M(Ent, setRot); BIND_M(Ent, getYRot); BIND_M(Ent, getXRot); BIND_M(Ent, isShiftKeyDown); BIND_M(Ent, isOnFire); BIND_M(Ent, discard); BIND_F(Ent, vehicle);
   BIND_M(Liv, getHealth); BIND_M(Liv, getMaxHealth); BIND_M(Liv, getMainHandItem); BIND_M(Liv, getOffhandItem); BIND_M(Liv, getArmorValue);
   BIND_M(Liv, isDeadOrDying); BIND_M(Liv, getAttributes); BIND_M(Liv, swing); BIND_M(Liv, isUsingItem); BIND_M(Liv, isBlocking);
   BIND_M(Pl, getInventory); BIND_M(Pl, getFoodData); BIND_M(Pl, getAbilities); BIND_M(Pl, getGameProfile); BIND_M(Pl, closeContainer);
@@ -370,7 +371,7 @@ bool init() {
   BIND_M(Amap, getInstance); BIND_M(Ainst, setBaseValue); BIND_M(Ainst, getBaseValue); BIND_M(Ainst, getValue);
   BIND_M(Cc, clearMessages);
   BIND_M(Gui, getChat); BIND_M(Gui, getGuiTicks);
-  BIND_M(Scr, onClose);
+  BIND_M(Scr, onClose); BIND_F(Dtt, msPerTick);
   BIND_M(Acm, getSlot);
   BIND_M(Slot, hasItem); BIND_M(Slot, getItem);
   BIND_M(Sb, addPlayerTeam); BIND_M(Sb, addPlayerToTeam); BIND_M(Sb, getPlayerTeam); BIND_M(Sb, getPlayersTeam); BIND_M(Sb, removePlayerFromTeam);
@@ -818,6 +819,11 @@ static ItemStackInfo readStack(jobject stack) {
   r.damage = (float)callInt(stack, M_Is_getDamageValue); // ()I descriptor: read as int
   r.enchanted = callBool(stack, M_Is_isEnchanted);
   r.itemName = itemStackName(stack);
+  if (jobject item = e->CallObjectMethod(stack, M_Is_getItem)) {
+    r.block = e->IsInstanceOf(item, C_Bki);
+    e->DeleteLocalRef(item);
+  }
+  clearEx();
   if (r.enchanted && isId(r.itemName, "mace")) {
     GearInfo g;
     readEnchants(stack, g);
@@ -917,10 +923,7 @@ static void fillPlayer(PlayerInfo& p, jobject pl) {
     p.holdingWeapon = contains(held.itemName, "sword") || contains(held.itemName, "trident") ||
                      contains(held.itemName, "mace") ||
                      (axesAreWeapons && contains(held.itemName, "axe"));
-    p.holdingBlock = contains(held.itemName, "block") || contains(held.itemName, "wool") || contains(held.itemName, "planks") ||
-                    contains(held.itemName, "dirt") || contains(held.itemName, "stone") || contains(held.itemName, "sand") ||
-                    contains(held.itemName, "glass") || contains(held.itemName, "obsidian") || contains(held.itemName, "wood") ||
-                    contains(held.itemName, "cobblestone");
+    p.holdingBlock = held.block;
     p.holdingProjectile = contains(held.itemName, "pearl") || contains(held.itemName, "snowball") ||
                           contains(held.itemName, "egg") || contains(held.itemName, "bow") ||
                           contains(held.itemName, "trident") || contains(held.itemName, "potion") ||
@@ -1033,7 +1036,7 @@ void buildSnapshot(GameSnapshot& snap) {
     if (conn) e->DeleteLocalRef(conn);
   }
   readBlastInputs(pl, snap.self.toughness, snap.self.resistance, snap.self.blastEpf);
-  if (wantHeartInputs() || client().mm().isModuleEnabled("auto-mace")) readGear(pl, snap.self.gear);
+  if (wantHeartInputs() || client().mm().isModuleEnabled("auto-mace") || client().mm().isModuleEnabled("auto-armor")) readGear(pl, snap.self.gear);
   if (jobject dif = e->CallObjectMethod(lv, M_Lac_getDifficulty)) { // explosion damage scales with it
     snap.difficulty = e->CallIntMethod(dif, M_Dif_getId);
     e->DeleteLocalRef(dif);
@@ -1603,13 +1606,20 @@ void InternalGame::setHotbar(int idx) {
 }
 void InternalGame::closeScreen() {
   jobject m = mc::mc();
-  if (!m) return;
-  jvm::env->CallVoidMethod(m, F::M_Mc_setScreen, (jobject)nullptr);
+  jobject scr = m ? jvm::env->GetObjectField(m, F::F_Mc_screen) : nullptr;
+  if (!scr) return;
+  // what Esc does: setScreen(null) alone left a chest open on the server, which then ignored
+  // every click in our own inventory
+  jvm::env->CallVoidMethod(scr, F::M_Scr_onClose);
   if (jvm::env->ExceptionCheck()) jvm::env->ExceptionClear();
 }
 void InternalGame::setTimer(float rate) {
   JNIEnv* e = jvm::env;
   jobject srv = mc::server();
+  // our own ticks: the game slows down with the server's rate, but never runs faster than 20 on its own
+  jobject m = mc::mc();
+  jobject dt = m && rate > 0.f && (srv || rate == 1.f) ? e->GetObjectField(m, F::F_Mc_deltaTracker) : nullptr;
+  if (dt) e->SetFloatField(dt, F::F_Dtt_msPerTick, 50.f / rate);
   if (!srv) return;
   jobject trm = e->GetObjectField(srv, F::F_Ms_tickRateManager);
   if (e->ExceptionCheck()) e->ExceptionClear();
@@ -2230,7 +2240,8 @@ void InternalGame::setRightClickDelay(int ticks) {
   JNIEnv* e = jvm::env;
   jobject m = mc::mc();
   if (!m) return;
-  e->SetIntField(m, F::F_Mc_rightClickDelay, (jint)ticks);
+  // only ever shorter: written every frame, a delay above 0 would never run out
+  if (e->GetIntField(m, F::F_Mc_rightClickDelay) > ticks) e->SetIntField(m, F::F_Mc_rightClickDelay, (jint)ticks);
 }
 
 void InternalGame::setNoJumpDelay(int ticks) {
@@ -2247,18 +2258,20 @@ void InternalGame::setGamma(float gamma) {
   jobject oi = e->GetObjectField(opt, F::F_Opt_gamma);
   if (e->ExceptionCheck()) e->ExceptionClear();
   if (!oi) return;
-  // above 1 is full bright: keep the player's own brightness for the way back
-  static double own = -1;
-  double value = gamma;
-  jobject now = e->GetObjectField(oi, F::F_Oi_value);
-  if (now) {
-    const double cur = e->CallDoubleMethod(now, e->GetMethodID(C_Double, "doubleValue", "()D"));
-    if (e->ExceptionCheck()) e->ExceptionClear();
-    if (gamma > 1.f && cur <= 1.0) own = cur;
-    if (gamma <= 1.f && own >= 0) { value = own; own = -1; }
-    e->DeleteLocalRef(now);
+  // the player's own brightness: kept while a module raises it, back afterwards. "Back to
+  // normal" without having raised it changes nothing
+  static jobject own = nullptr;
+  if (gamma > 1.f) {
+    if (!own) {
+      jobject cur = e->GetObjectField(oi, F::F_Oi_value);
+      own = cur ? e->NewGlobalRef(cur) : nullptr;
+    }
+  } else {
+    if (own) { e->SetObjectField(oi, F::F_Oi_value, own); e->DeleteGlobalRef(own); own = nullptr; }
+    e->DeleteLocalRef(oi);
+    return;
   }
-  jobject boxed = e->NewObject(C_Double, CT_Double, (jdouble)value);
+  jobject boxed = e->NewObject(C_Double, CT_Double, (jdouble)gamma);
   if (boxed) {
     // straight into the value field: set() rejects anything outside 0..1
     e->SetObjectField(oi, F::F_Oi_value, boxed);
@@ -2478,12 +2491,18 @@ void InternalGame::finishDestroy() {
   JNIEnv* e = jvm::env;
   jobject gm = mc::gameMode();
   if (!gm || !F::getBool(gm, F::F_Gm_isDestroying)) return;
-  jobject pos = e->GetObjectField(gm, F::F_Gm_destroyBlockPos);
+  // The game's next tick finishes it and tells the server. Removing the block ourselves left
+  // it standing there: it came back or was a ghost.
+  e->SetFloatField(gm, F::F_Gm_destroyProgress, 1.f);
+}
+
+void InternalGame::removeEntity(uint64_t handle) {
+  JNIEnv* e = jvm::env;
+  jobject ent = mc::handleEntity(handle), pl = mc::player();
+  if (!ent || !pl || e->IsSameObject(ent, pl)) return;
+  jobject ride = e->GetObjectField(pl, F::F_Ent_vehicle);
+  if (!ride || !e->IsSameObject(ride, ent)) e->CallVoidMethod(ent, F::M_Ent_discard);
   if (e->ExceptionCheck()) e->ExceptionClear();
-  if (!pos) return;
-  e->CallBooleanMethod(gm, F::M_Gm_destroyBlock, pos);
-  if (e->ExceptionCheck()) e->ExceptionClear();
-  e->DeleteLocalRef(pos);
 }
 
 static std::mutex g_qMtx;

@@ -84,7 +84,7 @@ struct AntiBotB : Behavior {
           e.tabLatency == 0 && ageMs >= (int)m.fval("anti-bot-ping-grace"))
         veto = true; // survival/adventure at exactly 0 ms: a server-side fake
 
-      bool bot = veto || !t.validated;
+      bool bot = veto || (m.bval("anti-bot-mode-packet") && !t.validated);
       if (m.bval("anti-bot-always-invisible") && !t.everNotInvisible) bot = true;
       if (m.bval("anti-bot-always-stationary") && !t.everMoved) bot = true;
       if (m.bval("anti-bot-never-on-ground") && !t.everGround) bot = true;
@@ -107,12 +107,18 @@ struct ChestStealerB : Behavior {
   uint64_t nextClickMs_ = 0;
   int stolen_ = 0;
   int lastSig_ = -1, stallClicks_ = 0;
+  KeyEdge key_;
+  bool go_ = false; // Activate Key pressed for this chest
 
   static bool isChestLike(int menuSize) { return menuSize == 63 || menuSize == 90; } // 27/54 slots + player inv
 
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { stolen_ = 0; stallClicks_ = 0; return; }
-    if (snap.openContainerId < 0 || snap.openContainerSize <= 0) { stolen_ = 0; stallClicks_ = 0; return; }
+    if (snap.openContainerId < 0 || snap.openContainerSize <= 0 || ownInventory(snap)) { stolen_ = 0; stallClicks_ = 0; go_ = false; return; }
+    if (int k = m.kval("chest-stealer-activate-key")) {
+      if (key_.pressed(k)) go_ = true;
+      if (!go_) return;
+    }
 
     int size = snap.openContainerSize;
     if (m.bval("chest-stealer-check-title") && !isChestLike(size)) return;
@@ -130,16 +136,18 @@ struct ChestStealerB : Behavior {
     for (int i = 0; i < end; i++) {
       const ItemStackInfo& st = snap.containerSlots[i];
       if (st.empty) continue;
-      if (maxBlocks > 0 && stolen_ >= maxBlocks) { game.closeScreen(); return; }
+      if (st.block && maxBlocks > 0 && stolen_ >= maxBlocks) continue; // enough blocks, the rest still comes along
+      if (stallClicks_ > 10) break;
       game.clickSlot(i, 0, "QUICK_MOVE");
-      stolen_ += st.count;
-      if (++stallClicks_ > 10) { game.closeScreen(); stallClicks_ = 0; } // inventory full / nothing moves
+      if (st.block) stolen_ += st.count;
+      stallClicks_++; // inventory full / nothing moves
       // the reference: the per-item delay is re-randomized after every steal (+/-40% of the window)
       float base = 125.f - m.fval("chest-stealer-speed") * 12.5f;
       double d = base + rng().range(-base * 0.4, base * 0.4);
       nextClickMs_ = now + (uint64_t)std::max(0.0, d);
       return; // one stack per interval, re-read the fresh menu next frame
     }
+    if (!m.bval("chest-stealer-close")) return;
     game.closeScreen(); // chest drained
     stolen_ = 0;
     stallClicks_ = 0;
@@ -161,8 +169,10 @@ struct FastPlaceB : Behavior {
     // (vanilla resets the field to 4 after every placement)
     if (now >= nextRollMs_) {
       nextRollMs_ = now + 90;
-      cur_ = rng().irange(0, 2);
+      int lo = (int)m.fval("fast-place-min-speed"), hi = (int)m.fval("fast-place-max-speed");
+      cur_ = rng().irange(std::min(lo, hi), std::max(lo, hi));
     }
+    if (m.bval("fast-place-blocks-only") && !snap.self.holdingBlock) return;
     game.setRightClickDelay(cur_);
   }
   void onDisable(Module&) override {
@@ -227,12 +237,16 @@ struct BlockInB : Behavior {
         }
     return best;
   }
-  void buildRing(const Vec3& base) {
+  void buildRing(const Vec3& base, bool roof) {
     cells_.clear();
     static const int dx[4] = {-1, 1, 0, 0}, dz[4] = {0, 0, -1, 1};
     for (int level = 0; level < 2; level++) // feet + head height
       for (int i = 0; i < 4; i++)
         cells_.push_back(Vec3(base.x + dx[i], base.y + level, base.z + dz[i]));
+    if (roof) { // needs a third block at one side to hang on
+      cells_.push_back(Vec3(base.x + dx[0], base.y + 2, base.z + dz[0]));
+      cells_.push_back(Vec3(base.x, base.y + 2, base.z));
+    }
   }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { reset(game, m); return; }
@@ -249,12 +263,8 @@ struct BlockInB : Behavior {
         Vec3 bed = findBed(game, snap);
         if (bed.x != 0.f || bed.y != 0.f || bed.z != 0.f) { base = bed; have = true; }
       }
-      if (!have) { // cage the nearest enemy
-        const EntityInfo* t = bestTarget(snap, "Players", 6.f, 180.f, true);
-        if (!t) { client().notify("Block-in: no target", 0xCCFF5A5Au); return; }
-        base = Vec3(std::floor(t->pos.x), std::floor(t->pos.y), std::floor(t->pos.z));
-      }
-      buildRing(base);
+      if (!have) base = Vec3(std::floor(snap.self.pos.x), std::floor(snap.self.pos.y), std::floor(snap.self.pos.z)); // ourselves
+      buildRing(base, !have);
       idx_ = 0;
       startYaw_ = snap.self.yaw;
       startPitch_ = snap.self.pitch;
@@ -382,7 +392,8 @@ struct AutoSoupB : Behavior {
           return;
         }
         bool healed = snap.self.health + snap.self.absorption > healthAt_ + 0.5f;
-        if ((sawUsing_ && !snap.self.usingItem) || healed || now >= t_) {
+        // healed while still eating is only natural healing
+        if ((sawUsing_ ? !snap.self.usingItem : healed) || now >= t_) {
           game.setKey(keys::K_MOUSE_RIGHT, false);
           t_ = now + 150;
           st_ = St::Drop;
@@ -417,7 +428,7 @@ REGISTER_BEHAVIOR(AutoSoupB, "auto-soup");
 namespace {
 struct MacrosB : Behavior {
   enum class St { Idle, Switch, Use, Rod, Restore } st_ = St::Idle;
-  KeyEdge projKey_, pearlKey_, headKey_, gappleKey_, potionKey_;
+  KeyEdge keys_[5];
   int prevSlot_ = -1;
   int wantSlot_ = -1; bool wantHold_ = false; uint64_t wantUntil_ = 0; // switch awaiting the manager
   uint64_t t_ = 0, holdUntil_ = 0;
@@ -437,30 +448,35 @@ struct MacrosB : Behavior {
       int anyKey[5] = {m.kval("macros-projectile"), m.kval("macros-pearl"),
                         m.kval("macros-golden-head"), m.kval("macros-golden-apple"),
                         m.kval("macros-health-potion")};
-      for (int k : anyKey)
-        if (k && holdingRod && projKey_.pressed(k)) {
-          rodPhase_ = 0;
-          game.useItem(); // cast
-          t_ = nowMs() + (uint64_t)m.fval("macros-rod"); // reel delay
-          st_ = St::Rod;
-          return;
-        }
+      bool hit[5], any = false; // all of them every frame: a key held through the rod throws nothing afterwards
+      for (int i = 0; i < 5; i++) any |= hit[i] = keys_[i].pressed(anyKey[i]);
+      if (any && holdingRod) {
+        rodPhase_ = 0;
+        game.useItem(); // cast
+        t_ = nowMs() + (uint64_t)m.fval("macros-rod"); // reel delay
+        st_ = St::Rod;
+        return;
+      }
 
       int slot = -1; bool hold = false; float holdMs = 1700;
-      if (m.kval("macros-projectile") && projKey_.pressed(m.kval("macros-projectile"))) {
+      if (hit[0]) {
         const char* ns[3] = {"fire_charge", "snowball", "egg"};
         slot = findHotbarAny(snap.self, ns, 3);
-      } else if (m.kval("macros-pearl") && pearlKey_.pressed(m.kval("macros-pearl"))) {
+      } else if (hit[1]) {
         slot = findHotbar(snap.self, "ender_pearl");
-      } else if (m.kval("macros-golden-head") && headKey_.pressed(m.kval("macros-golden-head"))) {
+      } else if (hit[2]) {
         slot = findHotbar(snap.self, "golden_head");
+        for (int i = 0; i < 9 && slot < 0; i++) // servers make it from a player head with a name
+          if (contains(snap.self.hotbar[i].itemName, "player_head") && contains(lower(snap.self.hotbar[i].display), "golden")) slot = i;
         if (slot >= 0) hold = true;
-      } else if (m.kval("macros-golden-apple") && gappleKey_.pressed(m.kval("macros-golden-apple"))) {
+      } else if (hit[3]) {
         slot = findHotbar(snap.self, "golden_apple");
         hold = true;
-      } else if (m.kval("macros-health-potion") && potionKey_.pressed(m.kval("macros-health-potion"))) {
-        if (snap.self.health >= m.fval("macros-min-health")) return; // only when hurt enough
-        slot = findHotbar(snap.self, "potion");
+      } else if (hit[4]) {
+        if (m.fval("macros-min-health") < 20.f && snap.self.health >= m.fval("macros-min-health")) return; // only when hurt enough
+        for (int i = 0; i < 9 && slot < 0; i++)
+          if (contains(snap.self.hotbar[i].itemName, "potion") && healName(lower(snap.self.hotbar[i].display))) slot = i;
+        if (slot < 0) slot = findHotbar(snap.self, "potion"); // a name we do not know
         hold = true;
       }
       if (slot >= 0) { wantSlot_ = slot; wantHold_ = hold; wantUntil_ = nowMs() + 300; }
@@ -486,7 +502,7 @@ struct MacrosB : Behavior {
           sawUsing_ = false;
           game.setKey(keys::K_MOUSE_RIGHT, true);
           st_ = St::Use;
-          holdUntil_ = now + 1800;
+          holdUntil_ = now + 2600;
         } else {
           game.useItem(); // throw pearl / fireball / egg
           st_ = St::Restore;
@@ -495,7 +511,8 @@ struct MacrosB : Behavior {
         return;
       case St::Use:
         if (snap.self.usingItem) sawUsing_ = true;
-        if ((sawUsing_ && !snap.self.usingItem) || snap.self.health + snap.self.absorption > healthAt_ + 0.5f || now >= holdUntil_) {
+        // healed without eating: a server that uses it up on the click. While eating it is only natural healing
+        if ((sawUsing_ ? !snap.self.usingItem : snap.self.health + snap.self.absorption > healthAt_ + 0.5f) || now >= holdUntil_) {
           game.setKey(keys::K_MOUSE_RIGHT, false);
           st_ = St::Restore;
           t_ = now + 120;
@@ -541,19 +558,26 @@ struct AutoItemB : Behavior {
   int prevToolSlot_ = -1;
 
   static const char* toolFor(const std::string& bn) {
+    if (contains(bn, "concrete_powder")) return "shovel"; // names the lists below would get wrong
+    if (contains(bn, "ender_chest") || contains(bn, "iron_") || contains(bn, "copper") || contains(bn, "mud_brick")) return "pickaxe";
     if (contains(bn, "stone") || contains(bn, "ore") || contains(bn, "deepslate") ||
         contains(bn, "granite") || contains(bn, "diorite") || contains(bn, "andesite") ||
         contains(bn, "obsidian") || contains(bn, "netherrack") || contains(bn, "cobble") ||
         contains(bn, "brick") || contains(bn, "quartz") || contains(bn, "amethyst") ||
         contains(bn, "calcite") || contains(bn, "tuff") || contains(bn, "blackstone") ||
-        contains(bn, "basalt") || contains(bn, "concrete") || contains(bn, "ice")) return "pickaxe";
+        contains(bn, "basalt") || contains(bn, "concrete") || contains(bn, "ice") ||
+        contains(bn, "terracotta") || contains(bn, "prismarine") || contains(bn, "purpur") || contains(bn, "furnace") ||
+        contains(bn, "anvil") || contains(bn, "hopper") || contains(bn, "shulker_box") || contains(bn, "nylium") ||
+        contains(bn, "gold_block") || contains(bn, "diamond_block") || contains(bn, "emerald_block") ||
+        contains(bn, "netherite_block") || contains(bn, "lapis_block") || contains(bn, "coal_block")) return "pickaxe";
     if (contains(bn, "dirt") || contains(bn, "grass_block") || contains(bn, "sand") ||
         contains(bn, "gravel") || contains(bn, "clay") || contains(bn, "snow") ||
         contains(bn, "soul_") || contains(bn, "mud") || contains(bn, "farmland") ||
         contains(bn, "podzol") || contains(bn, "moss")) return "shovel";
     if (contains(bn, "log") || contains(bn, "planks") || contains(bn, "wood") ||
         contains(bn, "bamboo") || contains(bn, "fence") || contains(bn, "door") ||
-        contains(bn, "chest") || contains(bn, "bookshelf") || contains(bn, "crafting")) return "axe";
+        contains(bn, "chest") || contains(bn, "bookshelf") || contains(bn, "crafting") ||
+        contains(bn, "stem") || contains(bn, "hyphae") || contains(bn, "barrel") || contains(bn, "pumpkin") || contains(bn, "melon")) return "_axe";
     if (contains(bn, "hay") || contains(bn, "leaves") || contains(bn, "sculk") ||
         contains(bn, "sponge") || contains(bn, "target") || contains(bn, "nether_wart")) return "hoe";
     return nullptr;
@@ -561,8 +585,8 @@ struct AutoItemB : Behavior {
   static int tier(const std::string& item) {
     if (contains(item, "netherite")) return 6;
     if (contains(item, "diamond")) return 5;
-    if (contains(item, "golden")) return 4;
-    if (contains(item, "iron")) return 3;
+    if (contains(item, "golden")) return contains(item, "sword") ? 1 : 4; // fast to dig with, weak to hit with
+    if (contains(item, "iron") || contains(item, "copper")) return 3;
     if (contains(item, "stone")) return 2;
     if (contains(item, "wooden")) return 1;
     return 0;
@@ -652,18 +676,13 @@ struct AutoItemB : Behavior {
       }
     }
 
-    // ---- auto axe: switch to the axe while an enemy is in our face (shield-breaker stance)
+    // ---- auto axe: switch to the axe while an enemy next to us holds a shield up
     if (m.bval("auto-item-auto-axe") && !snap.onScreen) {
       const EntityInfo* t = bestTarget(snap, "Players", 3.2f, 180.f, true);
-      bool engaged = false;
-      if (t) { // are they looking at us?
-        Vec3 toUs = (snap.self.pos - t->pos).normalized();
-        Vec3 theirLook = mcLookDir(t->yaw, t->pitch);
-        engaged = toUs.dot(theirLook) > 0.6f;
-      }
+      bool engaged = t && atk::shieldUp(*t);
       if (engaged && (axePrevSlot_ >= 0 || contains(snap.self.heldName, "sword"))) {
         // re-asserted every frame while engaged: the axe stays out for the whole stance
-        int axe = bestHotbar(snap.self, "axe");
+        int axe = bestHotbar(snap.self, "_axe");
         if (axe >= 0 && invq::hold(game, snap.self, axe, 3600000)) { axePrevSlot_ = axe; axeSwapBackMs_ = now + 700; }
       } else if (axePrevSlot_ >= 0 && now >= axeSwapBackMs_) {
         invq::release(game, snap.self);
@@ -687,8 +706,12 @@ struct AutoItemB : Behavior {
         contains(snap.self.heldName, "lava_bucket") && now >= nextLavaMs_) {
       const EntityInfo* t = bestTarget(snap, "Players", 3.5f, 180.f, true);
       if (t && game.blockNameAt(t->pos) != "lava") {
-        Vec3 below(std::floor(t->pos.x), std::floor(t->pos.y - 1.f), std::floor(t->pos.z));
-        game.useItemOn(Vec3(t->pos.x, t->pos.y, t->pos.z), below, 1 /*UP*/);
+        // a bucket pours where you look, not at the block that is clicked
+        float yaw, pitch;
+        anglesTo(snap.self.eye, t->pos, yaw, pitch);
+        rot::snap(yaw, pitch);
+        game.useItem();
+        rot::snap(snap.self.yaw, snap.self.pitch);
         nextLavaMs_ = now + 2500;
       }
     }
@@ -703,8 +726,9 @@ struct AutoItemB : Behavior {
             waterRestoreMs_ = now + 250;
           }
         } else if (now >= waterRestoreMs_) {
-          Vec3 below(std::floor(snap.self.pos.x), std::floor(snap.self.pos.y - 1.f), std::floor(snap.self.pos.z));
-          game.useItemOn(Vec3(snap.self.pos.x, snap.self.pos.y, snap.self.pos.z), below, 1 /*UP*/);
+          rot::snap(snap.self.yaw, 90.f); // a bucket pours where you look
+          game.useItem();
+          rot::snap(snap.self.yaw, snap.self.pitch);
           nextWaterMs_ = now + (uint64_t)((11.f - m.fval("auto-item-water-speed")) * 100.f);
         }
       }
@@ -737,9 +761,10 @@ struct RightClickerB : Behavior {
     if (!invOk) { holding_ = false; return; }
     if (m.bval("right-clicker-ignore-left-click") && client().mouseDown(0)) { holding_ = false; return; }
     const ItemStackInfo& held = snap.self.hotbar[snap.self.hotbarIndex];
-    if (m.bval("right-clicker-blocks-only") && !snap.self.holdingBlock) { holding_ = false; return; }
-    if (m.bval("right-clicker-wool-only") && (!snap.self.holdingBlock || !contains(held.itemName, "wool"))) { holding_ = false; return; }
-    if (m.bval("right-clicker-projectiles") && !snap.self.holdingProjectile) { holding_ = false; return; }
+    // Projectiles adds to Blocks only (on by default): both at once never fit any item
+    bool wool = m.bval("right-clicker-wool-only"), blocks = wool || m.bval("right-clicker-blocks-only"), proj = m.bval("right-clicker-projectiles");
+    bool fits = (blocks && held.block && (!wool || contains(held.itemName, "wool"))) || (proj && snap.self.holdingProjectile);
+    if ((blocks || proj) && !fits) { holding_ = false; return; }
 
     if (!client().mouseDown(1)) { holding_ = false; return; } // only while the user holds right click
     uint64_t now = nowMs();
@@ -751,7 +776,8 @@ struct RightClickerB : Behavior {
     if (now < nextMs_) return;
     game.useItem();
     // the reference: the click interval is re-sampled from a random CPS on every click
-    double cps = rng().range(12.0, 16.0);
+    double lo = m.fval("right-clicker-min-cps"), hi = m.fval("right-clicker-max-cps");
+    double cps = std::max(0.5, rng().range(std::min(lo, hi), std::max(lo, hi)));
     nextMs_ = now + (uint64_t)(1000.0 / cps);
   }
 };
@@ -868,8 +894,7 @@ REGISTER_BEHAVIOR(RefillB, "refill");
 // ================================================================ Auto Totem
 namespace {
 struct AutoTotemB : Behavior {
-  int step_ = 0;      // 0 = idle, 1 = totem moved to hotbar, waiting for the offhand swap
-  int h_ = -1;        // scratch hotbar slot used for the two swaps
+  int from_ = -1;     // menu slot the totem came from: the old offhand item lies there now
   uint64_t nextMs_ = 0, lastSwapMs_ = 0;
   bool swapped_ = false; // we put a totem on (switch-back knows the slot)
   float backThresh_ = -1.f;
@@ -884,7 +909,7 @@ struct AutoTotemB : Behavior {
   }
 
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) { step_ = 0; backThresh_ = -1.f; return; }
+    if (!m.enabled.load()) { swapped_ = false; backThresh_ = -1.f; return; }
     if (!snap.inGame || snap.onScreen) return;
     if (clickq::pending()) return; // our last swap is still queued (reference PacketQueue)
     // wait while shielding: don't rip the totem out mid-block
@@ -902,7 +927,7 @@ struct AutoTotemB : Behavior {
         if (backThresh_ < 0.f)
           backThresh_ = snap.self.maxHealth * (float)rng().range(0.75, 0.95);
         if (snap.self.health >= backThresh_ && now - lastSwapMs_ >= delay) {
-          clickq::submit(game, snap, 45, h_, "SWAP"); // old item back to the offhand, totem to hotbar h_
+          clickq::submit(game, snap, from_, 40, "SWAP"); // old item back to the offhand
           swapped_ = false;
           backThresh_ = -1.f;
         }
@@ -910,38 +935,21 @@ struct AutoTotemB : Behavior {
       return;
     }
     if (now < nextMs_) return;
+    // Switch back: while healthy the other item stays, else the two swaps would chase each other
+    if (m.bval("auto-totem-switch-back") && !snap.self.offhand.empty && !urgent && snap.self.health >= snap.self.maxHealth * 0.7f) return;
 
-    // totem already in the hotbar -> single swap straight to the offhand
-    for (int i = 0; i < 9; i++) {
-      if (!snap.self.hotbar[i].empty && contains(snap.self.hotbar[i].itemName, "totem")) {
-        clickq::submit(game, snap, 45, i, "SWAP");
-        lastSwapMs_ = now;
-        nextMs_ = now + delay;
-        swapped_ = true;
-        h_ = i;
-        return;
-      }
-    }
-    // totem in the main inventory -> two swaps through a hotbar slot
-    if (step_ == 0) {
-      for (int j = 0; j < 27; j++) {
-        if (snap.self.mainInv[j].empty || !contains(snap.self.mainInv[j].itemName, "totem")) continue;
-        h_ = emptyHotbarSlot(snap.self);
-        if (h_ < 0) h_ = snap.self.hotbarIndex; // sacrifice the held slot
-        clickq::submit(game, snap, 9 + j, h_, "SWAP"); // totem -> hotbar h_
-        step_ = 1;
-        nextMs_ = now + delay;
-        return;
-      }
-    } else {
-      clickq::submit(game, snap, 45, h_, "SWAP"); // offhand <-> hotbar h_ (totem lands in the offhand)
-      step_ = 0;
-      swapped_ = true;
-      lastSwapMs_ = now;
-      nextMs_ = now + delay;
-    }
+    // one swap straight into the offhand (button 40), from the hotbar first: nothing else moves
+    auto totem = [](const ItemStackInfo& it) { return !it.empty && contains(it.itemName, "totem"); };
+    int from = -1;
+    for (int i = 0; i < 9 && from < 0; i++) if (totem(snap.self.hotbar[i])) from = 36 + i;
+    for (int j = 0; j < 27 && from < 0; j++) if (totem(snap.self.mainInv[j])) from = 9 + j;
+    if (from < 0) return;
+    clickq::submit(game, snap, from, 40, "SWAP");
+    lastSwapMs_ = now;
+    nextMs_ = now + delay;
+    if (!snap.self.offhand.empty) { swapped_ = true; from_ = from; } // empty: the last totem popped
   }
-  void onDisable(Module&) override { step_ = 0; if (Game* g = client().game()) clickq::clear(*g); }
+  void onDisable(Module&) override { swapped_ = false; if (Game* g = client().game()) clickq::clear(*g); }
 };
 REGISTER_BEHAVIOR(AutoTotemB, "auto-totem");
 } // namespace

@@ -11,6 +11,7 @@
 //   all <0|1>            every module on or off
 //   perf                 frame rate and memory of the game
 //   sh <command>         a shell command next to the game
+//   inv                  one line: whole inventory, open container, speed, last chat lines
 //   end                  one result line: the module's actions, draw calls and toasts
 #include "internal/trace.h"
 #include "internal/internal.h"
@@ -151,6 +152,18 @@ void run(const std::string& line) {
     for (int i = 0; i < 9; i++) { auto& it = client().snap().self.hotbar[i]; if (!it.empty) feet += " " + std::to_string(i) + ":" + it.itemName + "x" + std::to_string(it.count); }
     for (auto& a : client().aliases) al += " " + a.first + "->" + a.second;
     dlogf("LOG %s | %s | feet=%s |%s", g_case.c_str(), scene().c_str(), feet.c_str(), al.c_str());
+  }
+  else if (op == "inv") {
+    const GameSnapshot& s = client().snap();
+    std::string rest; std::getline(in >> std::ws, rest);
+    std::string o = rest + " | slot" + n(s.self.hotbarIndex) + " hot";
+    auto put = [&](const ItemStackInfo* p, int c) { for (int i = 0; i < c; i++) if (!p[i].empty) o += " " + n(i) + ":" + p[i].itemName + "x" + n(p[i].count); };
+    put(s.self.hotbar, 9); o += " main"; put(s.self.mainInv, 27);
+    o += " off=" + s.self.offhand.itemName + " armor=" + n(s.self.armor);
+    if (s.onScreen) { o += " SCREEN" + n(s.openContainerSize); int c = std::max(0, s.openContainerSize - 36); put(s.containerSlots.data(), std::min<int>(c, (int)s.containerSlots.size())); }
+    o += " vel " + n(s.self.velocity.x) + "/" + n(s.self.velocity.y) + "/" + n(s.self.velocity.z) + (s.self.onGround ? " ground" : " air") + (s.self.sprinting ? " sprint" : "") + (s.self.sneaking ? " sneak" : "") + (s.self.usingItem ? " using" : "") + " hp" + n(s.self.health);
+    for (size_t i = s.chat.size() > 2 ? s.chat.size() - 2 : 0; i < s.chat.size(); i++) o += " <" + s.chat[i].text + ">";
+    dlogf("LOG %s", o.c_str());
   }
   else if (op == "open") {
     JNIEnv* e = jvm::env;

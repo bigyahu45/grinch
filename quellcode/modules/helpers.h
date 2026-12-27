@@ -131,6 +131,16 @@ inline float distTo(const GameSnapshot& s, const EntityInfo& e) { return s.self.
 
 inline bool healName(const std::string& shown) { return contains(shown, "heal") || contains(shown, "heil"); } // English, German
 
+// Inventory clicks use the numbers of the open menu. Only without a container, or in our own
+// inventory (46 slots, id 0), is main slot j menu slot 9 + j.
+inline bool ownInventory(const GameSnapshot& s) {
+  return s.openContainerSize == 0 || (s.openContainerId == 0 && s.openContainerSize == 46);
+}
+// Menu slot of main inventory slot j in whatever is open: every container ends with our 36 slots.
+inline int mainMenuSlot(const GameSnapshot& s, int j) {
+  return ownInventory(s) ? 9 + j : s.openContainerSize - 36 + j;
+}
+
 // Registry name of the first block along the look ray ("" = none within reach).
 std::string lookedAtBlock(Game& g, const GameSnapshot& s, float reach = 4.5f);
 

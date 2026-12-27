@@ -22,6 +22,7 @@ constexpr uint32_t TEXT_FAINT = 0xFF7F8B84;
 
 // Semantic.
 constexpr uint32_t GREEN  = 0xFFA6F2BC;
+constexpr uint32_t BLUE   = 0xFFA6CBFF;
 constexpr uint32_t RED     = 0xFFFFA6A6;
 constexpr uint32_t ORANGE  = 0xFFFFCFA6;
 constexpr uint32_t YELLOW  = 0xFFFFF0A6;

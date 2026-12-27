@@ -25,7 +25,9 @@ namespace {
 struct Swapper {
   int prevSlot = -1;
   bool swapTo(Game& g, const PlayerInfo& p, const char* frag, uint64_t revertMs = 600) {
-    int idx = hotbarFind(p, frag);
+    return swapTo(g, p, hotbarFind(p, frag), revertMs);
+  }
+  bool swapTo(Game& g, const PlayerInfo& p, int idx, uint64_t revertMs = 600) {
     if (idx < 0) return false;
     prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : p.hotbarIndex;
     return invq::hold(g, p, idx, revertMs, this);
@@ -77,8 +79,7 @@ struct AntiTrapB : Behavior {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
 
-    // The entity-hide half is render-layer (vanilla draws them); the native half
-    // is the alert + the sign-screen slam below.
+    const bool all = m.bval("antitrap-discard-existing"), fresh = m.bval("antitrap-cancel-spawn-packets");
     float range = m.fval("antitrap-range");
     for (auto& e : s.entities) {
       if (e.dead || distTo(s, e) > range) continue;
@@ -90,7 +91,7 @@ struct AntiTrapB : Behavior {
                  (m.bval("antitrap-entities-end-crystals") && contains(n, "end_crystal"));
       if (bait) {
         if (nowMs() > noteAt_) { client().notify("Antitrap: bait entities nearby", theme::ORANGE, 2.f); noteAt_ = nowMs() + 4000; }
-        break;
+        if (all || (fresh && e.ageTicks < 10)) g.removeEntity(e.handle);
       }
     }
 
@@ -112,31 +113,46 @@ REGISTER_BEHAVIOR(AntiTrapB, "antitrap");
 namespace {
 struct AutoArmorB : Behavior {
   uint64_t nextSwap_ = 0;
+  std::string tried_[4]; // worn piece a swap did not get off (Curse of Binding): leave that slot alone
+
+  static int rank(const std::string& id) { // by armor points, then toughness
+    static const char* mats[] = {"leather", "copper", "golden", "turtle", "chainmail", "iron", "diamond", "netherite"};
+    for (int i = 7; i >= 0; i--) if (contains(id, mats[i])) return i + 1;
+    return 0;
+  }
+  void onEnable(Module&) override { for (auto& t : tried_) t.clear(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || client().gameplayPaused() || !ownInventory(s)) return;
     std::string mode = m.enumVal("auto-armor-mode");
     if (mode == "Inventory" && !s.onScreen) return;            // only inside the screen
     if (mode == "Keybind" && !client().keyDown(m.kval("auto-armor-key"))) return;
     if (nowMs() < nextSwap_) return;
 
-    // One piece per delay window: the least-damaged of each type in the main
-    // inventory, quick-move (shift-click) equips it into its armor slot.
-    // Vanilla only quick-moves into EMPTY armor slots, so this fills gaps —
-    // it never silently replaces what you are wearing.
-    static const char* frag[4] = {"chestplate", "helmet", "leggings", "boots"};
+    // One piece per delay window: the best material in the main inventory, then the least
+    // damaged. An elytra you wear stays on.
+    static const char* frag[4] = {"helmet", "chestplate", "leggings", "boots"}; // menu slots 5-8
     for (int i = 0; i < 4; i++) {
-      int best = -1; float bestDmg = 1e9f;
+      const std::string& worn = s.self.gear.armor[i];
+      if (contains(worn, "elytra") || (!worn.empty() && tried_[i] == worn)) continue;
+      int best = -1, bestRank = worn.empty() ? 0 : rank(worn); float bestDmg = worn.empty() ? 1e9f : -1.f;
       for (int j = 0; j < 27; j++) {
         const ItemStackInfo& it = s.self.mainInv[j];
         if (it.empty || !contains(lower(it.itemName), frag[i])) continue;
         // avoid-cursed: enchant ids aren't in the snapshot, so when it's on we
         // only take unenchanted pieces (conservative — skips good enchants too).
         if (m.bval("auto-armor-avoid-cursed") && it.enchanted) continue;
-        if (it.damage < bestDmg) { bestDmg = it.damage; best = j; }
+        int r = rank(it.itemName);
+        if (r > bestRank || (r == bestRank && it.damage < bestDmg)) { bestRank = r; bestDmg = it.damage; best = j; }
       }
       if (best >= 0) {
-        g.clickSlot(9 + best, 0, "QUICK_MOVE");
+        if (worn.empty()) g.clickSlot(9 + best, 0, "QUICK_MOVE"); // only ever fills an empty armor slot
+        else {
+          g.clickSlot(9 + best, 0, "PICKUP");
+          g.clickSlot(5 + i, 0, "PICKUP");
+          g.clickSlot(9 + best, 0, "PICKUP");
+          tried_[i] = worn;
+        }
         nextSwap_ = nowMs() + (uint64_t)m.fval("auto-armor-delay");
         return;
       }
@@ -419,30 +435,47 @@ REGISTER_BEHAVIOR(AutoJumpResetB, "auto-jump-reset");
 namespace {
 struct AutoLootB : Behavior {
   KeyEdge key_;
-  bool active_ = false;
+  bool active_ = false, driving_ = false;
   uint64_t until_ = 0, nextDrop_ = 0;
 
+  void stop(Game& g) { // only when we were the ones walking: the player's own keys stay his
+    if (driving_) releaseDriveKeys(g);
+    driving_ = false;
+  }
   void onDisable(Module& m) override {
-    if (Game* g = client().game()) releaseDriveKeys(*g);
+    if (Game* g = client().game()) stop(*g);
     active_ = false;
     (void)m;
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) { releaseDriveKeys(g); return; }
+    if (!s.inGame || s.onScreen || client().gameplayPaused()) { stop(g); return; }
 
     int bind = m.kval("auto-loot-key");
     if (bind) {
       if (key_.pressed(bind)) { active_ = !active_; if (active_) until_ = nowMs() + 8000; }
     } else active_ = true; // unbound: run while the module is on
     if (active_ && until_ && nowMs() > until_) active_ = false;
-    if (!active_) { releaseDriveKeys(g); return; }
+    if (!active_) { stop(g); return; }
+
+    int totems = 0, pearls = 0; // pearls in stacks
+    auto count = [&](const ItemStackInfo& it) {
+      if (it.empty) return;
+      if (contains(it.itemName, "totem")) totems += it.count;
+      if (contains(it.itemName, "ender_pearl")) pearls++;
+    };
+    for (auto& it : s.self.hotbar) count(it);
+    for (auto& it : s.self.mainInv) count(it);
+    count(s.self.offhand);
+    const int maxTotems = (int)m.fval("auto-loot-min-totems"), maxPearls = (int)m.fval("auto-loot-min-pearls");
 
     // walk to the nearest ground item
     const EntityInfo* best = nullptr;
     float bd = 16.f;
     for (auto& e : s.entities) {
       if (e.kind != EntKind::Item || e.dead) continue;
+      // enough of it: running after it would only undo the drop below
+      if (contains(e.itemId, "totem") ? totems >= maxTotems : contains(e.itemId, "ender_pearl") && pearls >= maxPearls) continue;
       float d = distTo(s, e);
       if (d < bd) { bd = d; best = &e; }
     }
@@ -450,26 +483,18 @@ struct AutoLootB : Behavior {
       float yaw, pitch;
       anglesTo(s.self.eye, effPos(s, *best), yaw, pitch);
       driveKeys(g, s, yaw);
+      driving_ = true;
       return;
     }
-    releaseDriveKeys(g);
+    stop(g);
 
     // loot caps: drop the extras once everything is picked up
     if (nowMs() < nextDrop_) return;
-    int totems = 0, pearls = 0;
-    for (auto& it : s.self.hotbar) {
-      std::string n = lower(it.itemName);
-      if (contains(n, "totem")) totems += it.count;
-      if (contains(n, "pearl")) pearls += it.count;
+    bool totem = contains(s.self.heldName, "totem") && totems > maxTotems;
+    if (totem || (contains(s.self.heldName, "ender_pearl") && pearls > maxPearls)) {
+      g.dropHeld(true);
+      nextDrop_ = nowMs() + 250 + rangeMs(m, "auto-loot-delay"); // 250: until the slot reads empty
     }
-    for (auto& it : s.self.mainInv) {
-      std::string n = lower(it.itemName);
-      if (contains(n, "totem")) totems += it.count;
-      if (contains(n, "pearl")) pearls += it.count;
-    }
-    std::string hn = lower(s.self.heldName);
-    if (contains(hn, "totem") && totems > (int)m.fval("auto-loot-min-totems")) { g.dropHeld(false); nextDrop_ = nowMs() + 300; }
-    else if (contains(hn, "pearl") && pearls > (int)m.fval("auto-loot-min-pearls")) { g.dropHeld(false); nextDrop_ = nowMs() + 300; }
   }
 };
 REGISTER_BEHAVIOR(AutoLootB, "auto-loot");
@@ -499,8 +524,15 @@ struct AutoPickaxeB : Behavior {
     if (!s.inGame || client().gameplayPaused()) { restore(g, s.self); return; }
     // swap out whatever you're holding while a dig is in progress so the sword
     // never eats the durability, and put it back when the dig ends.
-    bool mining = client().mouseDown(0) && g.destroyStage() >= 0;
-    if (!mining) { restore(g, s.self); return; }
+    // Not the dig progress: the switch itself resets it, and the pickaxe went straight back.
+    Vec3 b;
+    std::string under = s.onScreen ? "" : raycastBlock(g, s, b);
+    bool below = !under.empty() && b.y < s.self.pos.y - 0.5f && std::abs(b.x + 0.5f - s.self.pos.x) < 0.8f && std::abs(b.z + 0.5f - s.self.pos.z) < 0.8f;
+    bool held = client().mouseDown(0);
+    if (swapped_ ? !held && !(below && !m.bval("auto-pickaxe-only-when-mining")) : !below || (!held && m.bval("auto-pickaxe-only-when-mining"))) {
+      restore(g, s.self);
+      return;
+    }
     if (swapped_ || holdingLike(s.self, "pickaxe")) return;
     if (nowMs() < next_) return;
 
@@ -512,8 +544,9 @@ struct AutoPickaxeB : Behavior {
       if (it.damage < bd) { bd = it.damage; slot = i; }
     }
     if (slot >= 0) {
-      prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      invq::hold(g, s.self, slot, 3600000, this); // held until the dig ends
+      int prev = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
+      if (!invq::hold(g, s.self, slot, 3600000, this)) return; // held until the dig ends; busy: next tick
+      prevSlot_ = prev;
       swapped_ = true;
     } else if (m.bval("auto-pickaxe-from-inventory")) {
       int inv = -1; bd = 1e9f;
@@ -546,7 +579,14 @@ struct AutoPotB : Behavior {
     bool holding = contains(lower(s.self.heldName), "splash_potion");
     if (m.enumVal("auto-pot-mode") == "While Holding" && !holding) return;
     if (!cool_.elapsed(800)) return; // gap between throws
-    if (!holding && !pot_.swapTo(g, s.self, "splash_potion")) return;
+    // a healing potion if there is one, any other splash potion only without one
+    int heal = -1;
+    for (int i = 0; i < 9 && heal < 0; i++) {
+      const ItemStackInfo& it = s.self.hotbar[i];
+      if (contains(it.itemName, "splash_potion") && healName(lower(it.display))) heal = i;
+    }
+    if (heal >= 0 ? heal != s.self.hotbarIndex && !pot_.swapTo(g, s.self, heal)
+                  : !holding && !pot_.swapTo(g, s.self, "splash_potion")) return;
     // throw straight up at the configured pitch so it lands on us; the camera
     // itself never moves.
     float sy = s.self.yaw, sp = s.self.pitch;
@@ -583,6 +623,18 @@ REGISTER_BEHAVIOR(AutoTextB, "auto-text");
 // ==================================================================== Enemy Faker
 namespace {
 struct EnemyFakerB : Behavior {
+  uint64_t last_ = 0;
+  void onEnable(Module&) override { last_ = 0; }
+  // the one we fight is called by the fake name everywhere the game draws it, until the next one
+  void frame(Module& m, Game&, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !s.inGame) return;
+    const EntityInfo* t = tgt::primary(s);
+    if (!t || t->kind != EntKind::Player) t = tgt::attacker(s);
+    if (t) last_ = t->handle;
+    else t = byHandle(s, last_);
+    std::string fake = m.sval("enemy-faker-name");
+    if (t && !t->name.empty() && !fake.empty()) client().aliases.push_back({t->name, fake});
+  }
   // A target-tag overlay with a fully configurable fake identity.
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame) return;
@@ -607,16 +659,17 @@ struct FastExpB : Behavior {
   Swapper sw_;
   int invSlot_ = -1, invHot_ = -1;
   void onDisable(Module& m) override {
-    if (Game* g = client().game()) {
-      sw_.back(*g, client().snap().self);
-      if (invSlot_ >= 0) g->clickSlot(invSlot_, invHot_, "SWAP");
-    }
+    if (Game* g = client().game()) finish(m, *g, client().snap().self);
+  }
+  void finish(Module& m, Game& g, const PlayerInfo& p) {
+    bool back = m.bval("fast-exp-swap-back");
+    sw_.finish(g, p, back);
+    if (invSlot_ >= 0 && back) g.clickSlot(invSlot_, invHot_, "SWAP");
     invSlot_ = -1; invHot_ = -1;
-    (void)m;
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || s.onScreen || client().gameplayPaused()) return;
 
     bool holding = contains(lower(s.self.heldName), "experience_bottle");
     std::string mode = m.enumVal("fast-exp-mode");
@@ -632,7 +685,13 @@ struct FastExpB : Behavior {
         int inv = -1;
         for (int j = 0; j < 27; j++)
           if (!s.self.mainInv[j].empty && contains(lower(s.self.mainInv[j].itemName), "experience_bottle")) { inv = j; break; }
-        if (inv < 0 || !m.bval("fast-exp-from-inventory")) return;
+        if (hotbarFind(s.self, "experience_bottle") >= 0) return; // another module just switched: next tick
+        if (inv < 0 || !m.bval("fast-exp-from-inventory")) { finish(m, g, s.self); return; } // all used up
+        if (invSlot_ >= 0) { // the next stack goes into the same slot, the item parked there comes along
+          g.clickSlot(inv + 9, invHot_, "SWAP");
+          step_.reset();
+          return;
+        }
         invSlot_ = 9 + inv; invHot_ = s.self.hotbarIndex; // invSlot_ = menu slot
         swapToHotbar(g, invSlot_, s.self.hotbarIndex);
       }
@@ -693,12 +752,16 @@ namespace {
 struct NameHiderB : Behavior {
   std::string fake_;
   uint64_t nextRoll_ = 0;
+  bool rolled_ = false; // fake_ is a random one
+  void onEnable(Module&) override { rolled_ = false; }
   void frame(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame) return;
     if (m.enumVal("name-hider-mode") == "Custom") {
       fake_ = m.sval("name-hider-custom-name");
-    } else if (!m.bval("name-hider-randomize") || nowMs() >= nextRoll_) {
+      rolled_ = false;
+    } else if (!rolled_ || (m.bval("name-hider-randomize") && nowMs() >= nextRoll_)) {
+      rolled_ = true;
       fake_ = genName();
       nextRoll_ = nowMs() + (uint64_t)m.fval("name-hider-speed");
     }
@@ -772,7 +835,7 @@ struct PotionRefillB : Behavior {
           const ItemStackInfo& it = s.self.mainInv[j];
           if (it.empty || !contains(lower(it.itemName), "splash_potion")) continue;
           if (m.bval("potion-refill-health-pot-only") && !healName(lower(it.display))) continue;
-          g.clickSlot(9 + j, i, "SWAP");
+          g.clickSlot(mainMenuSlot(s, j), i, "SWAP");
           next_ = nowMs() + rangeMs(m, "potion-refill-delay");
           break;
         }

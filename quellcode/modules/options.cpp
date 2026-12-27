@@ -14,6 +14,12 @@ using namespace grinch;
 namespace {
 struct FriendsB : Behavior {
   void onMouseButton(Module& m, int button, bool down, const GameSnapshot& snap) override {
+    if (down && button == 0 && m.enabled.load() && m.bval("friends-no-attack") && snap.inGame) {
+      Game* g = client().game();
+      const EntityInfo* e = g ? byHandle(snap, g->crosshairEntity()) : nullptr;
+      if (e && e->kind == EntKind::Player && friends.isFriend(e->name)) client().swallowClick();
+      return;
+    }
     if (!down || button != 2) return; // middle click toggles friends
     if (!m.enabled.load() || !m.bval("friends-middle-click-friends")) return;
     if (!snap.inGame || snap.onScreen || client().gameplayPaused()) return;
@@ -83,6 +89,9 @@ struct OptionsB : Behavior {
     }
     // graphics: apply on change only (it recompiles chunks, keep it rare)
     bool fast = m.enumVal("options-graphics") == "Fast";
+    // "Fancy" out of the box changes nothing: the preset would overwrite the player's own
+    // render distance and the other video settings. Only Fast is applied, and undone
+    if (graphicsFast_ < 0 && !fast) graphicsFast_ = 0;
     if ((int)fast != graphicsFast_ && snap.inGame) {
       game.setGraphicsFast(fast);
       graphicsFast_ = fast ? 1 : 0;

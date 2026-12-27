@@ -28,15 +28,16 @@ struct BridgeAssistB : Behavior {
     if (m.bval("bridge-assist-require-sneak") && !snap.self.sneaking) { release(game); return; }
     if (m.bval("bridge-assist-ground-check") && !snap.self.onGround) { release(game); return; }
 
-    // extrapolate where we will be; the reference checks the 3 blocks under that column
-    float ahead = blatant ? 0.45f : 0.25f;
-    ahead += m.fval("bridge-assist-edge-offset");
-    Vec3 next = snap.self.pos + snap.self.velocity * ahead;
-    bool floor = game.blockAt(Vec3(snap.self.pos.x, snap.self.pos.y - 1.2f, snap.self.pos.z));
-    for (int i = 1; i <= 3 && !floor; i++) // any solid within 3 below -> still safe
+    // where we will be, plus the edge offset; the reference checks the 3 blocks under that column
+    Vec3 v = snap.self.velocity;
+    v.y = 0;
+    float speed = v.length();
+    Vec3 next = snap.self.pos + v * (blatant ? 0.45f : 0.25f);
+    if (speed > 0.001f) next = next + v * (m.fval("bridge-assist-edge-offset") / speed);
+    bool floor = false;
+    for (int i = 0; i < 3 && !floor; i++) // the block we stand on first; any solid within 3 below is still safe
       floor = game.blockAt(Vec3(next.x, snap.self.pos.y - 0.2f - (float)i, next.z));
-    bool moving = snap.self.velocity.length() > 0.03f;
-    bool want = moving && !floor;
+    bool want = !floor;
     if (want != sneaking_) {
       game.setKey(keys::K_LEFT_SHIFT, want);
       sneaking_ = want;
@@ -121,7 +122,8 @@ struct TimerB : Behavior {
     int fk = m.kval("timer-freeze-key");
     if (fk && freezeKey_.held(fk)) { apply(game, 0.05f); return; } // freeze the world
     bool ok = true;
-    if (m.bval("timer-require-movement") && snap.self.velocity.length() < 0.05f) ok = false;
+    const Vec3& v = snap.self.velocity; // y is never 0, not even standing on the ground
+    if (m.bval("timer-require-movement") && v.x * v.x + v.z * v.z < 0.05f * 0.05f && std::fabs(v.y) < 0.1f) ok = false;
     if (m.bval("timer-require-fall") && snap.self.velocity.y > -0.08f) ok = false;
     if (m.bval("timer-require-damage") && snap.self.hurtTime == 0) ok = false;
     if (m.bval("timer-require-lag") && !fakeLagging()) ok = false;
@@ -143,7 +145,6 @@ struct FakeLagB : Behavior {
   bool lagging_ = false;
   uint64_t lagStartMs_ = 0;
   uint64_t holdUntilMs_ = 0;
-  uint64_t ticksLagged_ = 0;
   uint64_t lastFlush_ = 0;
   float prevDist_ = 1e9f;
   std::vector<Vec3> crumbs_;
@@ -207,8 +208,7 @@ struct FakeLagB : Behavior {
     if (m.bval("fake-lag-flush-on-damage") && snap.self.hurtTime > 0) want = false;
 
     // tick limit
-    if (lagging_) ticksLagged_++;
-    if (ticksLagged_ > (uint64_t)m.fval("fake-lag-limit")) { want = false; ticksLagged_ = 0; }
+    if (lagging_ && now - lagStartMs_ > (uint64_t)m.fval("fake-lag-limit") * 50) want = false;
 
     // range-based holds are capped by a rolled [Range Choke min, max] window
     if (mode == "Proximity" && lagging_) {
@@ -229,6 +229,7 @@ struct FakeLagB : Behavior {
     setLag(game, want);
 
     // breadcrumbs
+    if (!lagging_ && now - lagStartMs_ > 1500) crumbs_.clear(); // the lag is over
     if (m.bval("fake-lag-breadcrumbs") && lagging_) {
       if ((lastCrumbPos_ - snap.self.pos).length() > 0.8f) {
         crumbs_.push_back(snap.self.pos);
@@ -241,7 +242,7 @@ struct FakeLagB : Behavior {
     if (Game* g = client().game()) { g->holdFakeLag(false); }
     lagging_ = false;
     toggleState_ = false;
-    ticksLagged_ = 0;
+    crumbs_.clear();
     setFakeLagging(false);
   }
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {

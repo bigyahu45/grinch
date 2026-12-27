@@ -248,6 +248,8 @@ namespace Ent {
   constexpr const char* md_isShiftKeyDown = "()Z";
   constexpr const char* m_isOnFire = "method_5809";
   constexpr const char* md_isOnFire = "()Z";
+  constexpr const char* m_discard = "method_31472";
+  constexpr const char* md_discard = "()V";
 }
 
 // net.minecraft.world.entity.LivingEntity
@@ -502,6 +504,9 @@ namespace Is {
 }
 
 // net.minecraft.world.item.Items
+namespace Bki {
+  constexpr const char* kClass = "net.minecraft.class_1747";
+}
 namespace Itm {
   constexpr const char* kClass = "net.minecraft.class_1802";
   constexpr const char* sf_ENDER_PEARL = "field_8634";

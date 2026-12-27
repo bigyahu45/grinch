@@ -208,6 +208,7 @@ bool isEnemyOf(const GameSnapshot& s, const EntityInfo& e, bool forVisuals) {
 uint32_t entityColor(const GameSnapshot& s, const EntityInfo& e, uint32_t enemyColorOverride) {
   if (e.friend_) {
     Module* fm = client().mm().byId("friends");
+    if (fm && fm->bval("friends-highlight")) return theme::BLUE;
     if (fm && fm->bval("friends-friend-color")) return theme::GREEN;
   }
   if (e.teammate) {
@@ -336,9 +337,9 @@ void driveKeys(Game& g, const GameSnapshot& s, float desiredYaw) {
     else { set(keys::K_D, true); set(keys::K_S, true); }
   }
 }
-void releaseDriveKeys(Game& g) {
-  g.setKey(keys::K_W, false); g.setKey(keys::K_A, false);
-  g.setKey(keys::K_S, false); g.setKey(keys::K_D, false);
+void releaseDriveKeys(Game& g) { // back to what the player really holds
+  bool play = !client().snap().onScreen && !client().gameplayPaused();
+  for (int k : { keys::K_W, keys::K_A, keys::K_S, keys::K_D }) g.setKey(k, play && client().keyDown(k));
 }
 
 // ---------------------------------------------------------------- misc

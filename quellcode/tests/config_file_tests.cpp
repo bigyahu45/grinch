@@ -48,6 +48,21 @@ int main() {
   client().menuKey = 344;
   client().loadConfig("default");
   CHECK(client().menuKey == 265);
+  // switching profiles: a hotkey the new one does not have goes away, nonsense values are left out
+  Module* totem = client().mm().byId("auto-totem");
+  if (!totem) { register_builtin_modules(client().mm()); totem = client().mm().byId("auto-totem"); }
+  CHECK(totem);
+  totem->bindKey = 0;
+  client().saveConfig("nokey");
+  totem->bindKey = 71;
+  client().loadConfig("nokey");
+  CHECK(totem->bindKey == 0);
+  Setting* delay = totem->find("auto-totem-delay");
+  delay->f = 1e9f;
+  client().saveConfig("nokey");
+  client().loadConfig("nokey");
+  CHECK(delay->f == delay->max);
+
   // walking towards a yaw: looking south (0), west (90) is to the right
   Keys k; GameSnapshot snap; snap.self.yaw = 0;
   bh::driveKeys(k, snap, 90);
@@ -56,6 +71,10 @@ int main() {
   CHECK(k.down[65] && !k.down[68]);
   bh::driveKeys(k, snap, 0);
   CHECK(k.down[87] && !k.down[65] && !k.down[68]);
+  client().handleKey(65, true); // letting go gives the player his own key back
+  bh::releaseDriveKeys(k);
+  CHECK(k.down[65] && !k.down[87]);
+  client().handleKey(65, false);
 
   client().aliases = { { "Bob", "Player1" } };
   CHECK(client().masked("Bob: hi") == "Player1: hi");

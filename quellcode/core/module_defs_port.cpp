@@ -103,8 +103,8 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Bool("antitrap-entities-boats", "Entities: Boats", false, ""),
   Setting::Bool("antitrap-entities-end-crystals", "Entities: End Crystals", false, ""),
   Setting::Float("antitrap-range", "Range", 128.0f, 0.0f, 256.0f, 1.0f, 0, "Affects entities within this distance (blocks)."),
-  Setting::Bool("antitrap-cancel-spawn-packets", "Cancel Spawn Packets", true, "Drops spawn packets so trap entities never load."),
-  Setting::Bool("antitrap-discard-existing", "Discard Existing", true, "Removes already-loaded matching entities every tick."),
+  Setting::Bool("antitrap-cancel-spawn-packets", "Cancel Spawn Packets", true, "Removes trap entities as soon as they appear."),
+  Setting::Bool("antitrap-discard-existing", "Discard Existing", true, "Removes the ones that are already there too. They come back when the area loads again."),
   Setting::Bool("antitrap-anti-sign", "Anti Sign", true, "Blocks the sign-edit screen from opening so a sign placed in your face can't trap you."),
   }));
   mm.add(Module("anti-web", "Anti Web", "Escapes cobwebs automatically: waters the web away and scoops it back up", Category::Combat, Behavior::create("anti-web"), {
@@ -139,7 +139,7 @@ void register_port_modules(ModuleManager& mm) {
   mm.add(Module("auto-armor", "Auto Armor", "Automatically equips the best armor from your inventory", Category::Utility, Behavior::create("auto-armor"), {
   Setting::Enum("auto-armor-mode", "Mode", {"Always","Inventory","Keybind"}, 0, "Always swaps anytime; Inventory only in the screen; Keybind only on key."),
   Setting::Key("auto-armor-key", "Key", 0, "Hold to allow armor swaps (Keybind mode)."),
-  Setting::Bool("auto-armor-avoid-cursed", "Avoid Cursed", true, "Skips armor with Curse of Binding or Vanishing."),
+  Setting::Bool("auto-armor-avoid-cursed", "Avoid Cursed", true, "Skips every enchanted piece, because it could be cursed. Turn this off to wear enchanted armor."),
   Setting::Float("auto-armor-delay", "Delay", 100.0f, 0.0f, 1000.0f, 1.0f, 0, "Waits at least this long between swaps (ms)."),
   }));
   mm.add(Module("auto-cart", "Auto Cart", "Automatically places minecarts at your feet for cart-mode combat", Category::Combat, Behavior::create("auto-cart"), {
@@ -302,7 +302,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-pearl-catch-smoothing", "Smoothing", 0.5f, 0.1f, 2.0f, 0.05f, 2, "Scales the camera rotation speed (x). Lower = slower, more human."),
   }));
   mm.add(Module("auto-pickaxe", "Auto Pickaxe", "Automatically switches to a pickaxe in your hotbar when mining the block below you", Category::Utility, Behavior::create("auto-pickaxe"), {
-  Setting::Bool("auto-pickaxe-only-when-mining", "Only When Mining", true, "Switches only while you are mining a block."),
+  Setting::Bool("auto-pickaxe-only-when-mining", "Only When Mining", true, "Switches only while you are mining. Off: as soon as you look at the block below you."),
   Setting::Bool("auto-pickaxe-from-inventory", "From Inventory", true, "Also pull a pickaxe out of your main inventory (silent SWAP)."),
   Setting::Float("auto-pickaxe-delay-min", "Delay min", 30.0f, 0.0f, 300.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Float("auto-pickaxe-delay-max", "Delay max", 50.0f, 0.0f, 300.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
@@ -930,7 +930,7 @@ void register_port_modules(ModuleManager& mm) {
   add("freelook", Setting::Bool("freelook-third-person", "Third Person", true, "Switches to third person while free-looking."));
   // Friends:
   add("friends", Setting::Bool("friends-no-attack", "No Attack", false, "Blocks attacks on friends."));
-  add("friends", Setting::Bool("friends-highlight", "Highlight", false, "Colors friend names blue."));
+  add("friends", Setting::Bool("friends-highlight", "Highlight", false, "Colors friends blue instead of green."));
   // Hit Fix:
   add("hit-select", Setting::Bool("hit-select-weapon-only", "Weapon Only", true, "Attacks only while holding a weapon."));
   add("hit-select", Setting::Bool("hit-select-only-on-ground", "Only On Ground", true, "Delays the hit until the target is on the ground."));
