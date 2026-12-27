@@ -103,8 +103,8 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Bool("antitrap-entities-boats", "Entities: Boats", false, ""),
   Setting::Bool("antitrap-entities-end-crystals", "Entities: End Crystals", false, ""),
   Setting::Float("antitrap-range", "Range", 128.0f, 0.0f, 256.0f, 1.0f, 0, "Affects entities within this distance (blocks)."),
-  Setting::Bool("antitrap-cancel-spawn-packets", "Cancel Spawn Packets", true, "Drops spawn packets so trap entities never load."),
-  Setting::Bool("antitrap-discard-existing", "Discard Existing", true, "Removes already-loaded matching entities every tick."),
+  Setting::Bool("antitrap-cancel-spawn-packets", "Cancel Spawn Packets", true, "Removes trap entities as soon as they appear."),
+  Setting::Bool("antitrap-discard-existing", "Discard Existing", true, "Removes the ones that are already there too. They come back when the area loads again."),
   Setting::Bool("antitrap-anti-sign", "Anti Sign", true, "Blocks the sign-edit screen from opening so a sign placed in your face can't trap you."),
   }));
   mm.add(Module("anti-web", "Anti Web", "Escapes cobwebs automatically: waters the web away and scoops it back up", Category::Combat, Behavior::create("anti-web"), {

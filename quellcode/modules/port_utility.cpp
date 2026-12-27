@@ -77,8 +77,7 @@ struct AntiTrapB : Behavior {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
 
-    // The entity-hide half is render-layer (vanilla draws them); the native half
-    // is the alert + the sign-screen slam below.
+    const bool all = m.bval("antitrap-discard-existing"), fresh = m.bval("antitrap-cancel-spawn-packets");
     float range = m.fval("antitrap-range");
     for (auto& e : s.entities) {
       if (e.dead || distTo(s, e) > range) continue;
@@ -90,7 +89,7 @@ struct AntiTrapB : Behavior {
                  (m.bval("antitrap-entities-end-crystals") && contains(n, "end_crystal"));
       if (bait) {
         if (nowMs() > noteAt_) { client().notify("Antitrap: bait entities nearby", theme::ORANGE, 2.f); noteAt_ = nowMs() + 4000; }
-        break;
+        if (all || (fresh && e.ageTicks < 10)) g.removeEntity(e.handle);
       }
     }
 

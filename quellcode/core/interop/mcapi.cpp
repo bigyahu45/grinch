@@ -94,7 +94,7 @@ DECL_M(Mc, getDeltaTracker);
 DECL_M(Ent, setDeltaMovement); DECL_M(Ent, isAlive); DECL_M(Ent, makeBoundingBox); DECL_M(Ent, getEyeHeight);
 DECL_M(Ent, distanceToSqr); DECL_M(Ent, isSpectator); DECL_M(Ent, isInvisible);
 DECL_M(Ent, isSprinting); DECL_M(Ent, setSprinting); DECL_M(Ent, getEyePosition); DECL_M(Ent, isInWater); DECL_M(Ent, isPassenger);
-DECL_M(Ent, setRot); DECL_M(Ent, getYRot); DECL_M(Ent, getXRot); DECL_M(Ent, isShiftKeyDown); DECL_M(Ent, isOnFire);
+DECL_M(Ent, setRot); DECL_M(Ent, getYRot); DECL_M(Ent, getXRot); DECL_M(Ent, isShiftKeyDown); DECL_M(Ent, isOnFire); DECL_M(Ent, discard); DECL_F(Ent, vehicle);
 DECL_M(Liv, getHealth); DECL_M(Liv, getMaxHealth); DECL_M(Liv, getMainHandItem); DECL_M(Liv, getOffhandItem); DECL_M(Liv, getArmorValue);
 DECL_M(Liv, isDeadOrDying); DECL_M(Liv, getAttributes); DECL_M(Liv, swing); DECL_M(Liv, isUsingItem); DECL_M(Liv, isBlocking);
 DECL_M(Pl, getInventory); DECL_M(Pl, getFoodData); DECL_M(Pl, getAbilities); DECL_M(Pl, getGameProfile); DECL_M(Pl, closeContainer);
@@ -352,7 +352,7 @@ bool init() {
   BIND_M(Ent, setDeltaMovement); BIND_M(Ent, isAlive); BIND_M(Ent, makeBoundingBox); BIND_M(Ent, getEyeHeight);
   BIND_M(Ent, distanceToSqr); BIND_M(Ent, isSpectator); BIND_M(Ent, isInvisible);
   BIND_M(Ent, isSprinting); BIND_M(Ent, setSprinting); BIND_M(Ent, getEyePosition); BIND_M(Ent, isInWater); BIND_M(Ent, isPassenger);
-  BIND_M(Ent, setRot); BIND_M(Ent, getYRot); BIND_M(Ent, getXRot); BIND_M(Ent, isShiftKeyDown); BIND_M(Ent, isOnFire);
+  BIND_M(Ent, setRot); BIND_M(Ent, getYRot); BIND_M(Ent, getXRot); BIND_M(Ent, isShiftKeyDown); BIND_M(Ent, isOnFire); BIND_M(Ent, discard); BIND_F(Ent, vehicle);
   BIND_M(Liv, getHealth); BIND_M(Liv, getMaxHealth); BIND_M(Liv, getMainHandItem); BIND_M(Liv, getOffhandItem); BIND_M(Liv, getArmorValue);
   BIND_M(Liv, isDeadOrDying); BIND_M(Liv, getAttributes); BIND_M(Liv, swing); BIND_M(Liv, isUsingItem); BIND_M(Liv, isBlocking);
   BIND_M(Pl, getInventory); BIND_M(Pl, getFoodData); BIND_M(Pl, getAbilities); BIND_M(Pl, getGameProfile); BIND_M(Pl, closeContainer);
@@ -2445,6 +2445,15 @@ void InternalGame::finishDestroy() {
   // The game's next tick finishes it and tells the server. Removing the block ourselves left
   // it standing there: it came back or was a ghost.
   e->SetFloatField(gm, F::F_Gm_destroyProgress, 1.f);
+}
+
+void InternalGame::removeEntity(uint64_t handle) {
+  JNIEnv* e = jvm::env;
+  jobject ent = mc::handleEntity(handle), pl = mc::player();
+  if (!ent || !pl || e->IsSameObject(ent, pl)) return;
+  jobject ride = e->GetObjectField(pl, F::F_Ent_vehicle);
+  if (!ride || !e->IsSameObject(ride, ent)) e->CallVoidMethod(ent, F::M_Ent_discard);
+  if (e->ExceptionCheck()) e->ExceptionClear();
 }
 
 static std::mutex g_qMtx;

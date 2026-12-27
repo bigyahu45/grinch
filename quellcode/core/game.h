@@ -257,6 +257,7 @@ public:
   virtual void setAttackSpeed(float speed) {}                  // Options: no-hit-delay (attack_speed base)
   virtual void finishDestroy() {}                             // Fast Break: instantly finish the block being mined
 
+  virtual void removeEntity(uint64_t handle) {}               // on our screen only, never the one we ride
   // HUD queries
   virtual int pingMs() { return 0; }
 

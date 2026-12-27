@@ -244,6 +244,8 @@ namespace Ent {
   constexpr const char* md_isShiftKeyDown = "()Z";
   constexpr const char* m_isOnFire = "method_5809";
   constexpr const char* md_isOnFire = "()Z";
+  constexpr const char* m_discard = "method_31472";
+  constexpr const char* md_discard = "()V";
 }
 
 // net.minecraft.world.entity.LivingEntity
