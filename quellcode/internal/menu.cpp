@@ -583,7 +583,7 @@ static void moduleRow(Module& m, float w, bool showCategory) {
 static void emptyState(const std::string& title, const std::string& hint, float w) {
   ImVec2 p = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  text(dl, g_fStrong, { p.x + 10.f, p.y + 12.f }, kText, title.c_str());
+  text(dl, g_fStrong, { p.x + 10.f, p.y + 12.f }, kText, fit(g_fStrong, title, w - 20.f).c_str());
   float h = paragraph(dl, g_fSmall, { p.x + 10.f, p.y + 36.f }, std::min(w - 24.f, 380.f), kDim, hint);
   rowEnd(p, w, 48.f + h);
 }
@@ -1048,11 +1048,15 @@ static void searchBox(ImVec2 p, float w, float h) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   ImGui::SetCursorScreenPos(p);
   ImGui::PushFont(g_fSmall);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 32.f, (h - g_fSmall->FontSize) * 0.5f });
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+  // the text gets the room between the icon and the cross, a long one would run under both
+  const bool icon = ImGui::InvisibleButton("##icon", { 28.f, h });
+  dl->AddRectFilled(p, { p.x + w, p.y + h }, imc(kInk), kRound);
+  ImGui::SetCursorScreenPos({ p.x + 28.f, p.y });
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 4.f, (h - g_fSmall->FontSize) * 0.5f });
+  ImGui::SetNextItemWidth(w - 28.f - (g_search[0] ? 28.f : 2.f));
+  if (icon || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
   ImGui::InputTextWithHint("##search", "Search modules", g_search, sizeof(g_search));
-  sinkLast();
+  dl->AddRect(p, { p.x + w, p.y + h }, imc(ImGui::IsItemActive() ? kDim : kLine), kRound);
   ImGui::PopStyleVar();
   ImGui::PopFont();
   const ImVec2 c{ p.x + 16.f, p.y + h * 0.5f };
