@@ -390,7 +390,8 @@ struct AutoSoupB : Behavior {
           return;
         }
         bool healed = snap.self.health + snap.self.absorption > healthAt_ + 0.5f;
-        if ((sawUsing_ && !snap.self.usingItem) || healed || now >= t_) {
+        // healed while still eating is only natural healing
+        if ((sawUsing_ ? !snap.self.usingItem : healed) || now >= t_) {
           game.setKey(keys::K_MOUSE_RIGHT, false);
           t_ = now + 150;
           st_ = St::Drop;
@@ -425,7 +426,7 @@ REGISTER_BEHAVIOR(AutoSoupB, "auto-soup");
 namespace {
 struct MacrosB : Behavior {
   enum class St { Idle, Switch, Use, Rod, Restore } st_ = St::Idle;
-  KeyEdge projKey_, pearlKey_, headKey_, gappleKey_, potionKey_;
+  KeyEdge projKey_, pearlKey_, headKey_, gappleKey_, potionKey_, rodKey_[5];
   int prevSlot_ = -1;
   int wantSlot_ = -1; bool wantHold_ = false; uint64_t wantUntil_ = 0; // switch awaiting the manager
   uint64_t t_ = 0, holdUntil_ = 0;
@@ -445,14 +446,15 @@ struct MacrosB : Behavior {
       int anyKey[5] = {m.kval("macros-projectile"), m.kval("macros-pearl"),
                         m.kval("macros-golden-head"), m.kval("macros-golden-apple"),
                         m.kval("macros-health-potion")};
-      for (int k : anyKey)
-        if (k && holdingRod && projKey_.pressed(k)) {
-          rodPhase_ = 0;
-          game.useItem(); // cast
-          t_ = nowMs() + (uint64_t)m.fval("macros-rod"); // reel delay
-          st_ = St::Rod;
-          return;
-        }
+      bool rod = false;
+      for (int i = 0; i < 5; i++) if (rodKey_[i].pressed(anyKey[i]) && holdingRod) rod = true;
+      if (rod) {
+        rodPhase_ = 0;
+        game.useItem(); // cast
+        t_ = nowMs() + (uint64_t)m.fval("macros-rod"); // reel delay
+        st_ = St::Rod;
+        return;
+      }
 
       int slot = -1; bool hold = false; float holdMs = 1700;
       if (m.kval("macros-projectile") && projKey_.pressed(m.kval("macros-projectile"))) {
@@ -462,13 +464,17 @@ struct MacrosB : Behavior {
         slot = findHotbar(snap.self, "ender_pearl");
       } else if (m.kval("macros-golden-head") && headKey_.pressed(m.kval("macros-golden-head"))) {
         slot = findHotbar(snap.self, "golden_head");
+        for (int i = 0; i < 9 && slot < 0; i++) // servers make it from a player head with a name
+          if (contains(snap.self.hotbar[i].itemName, "player_head") && contains(lower(snap.self.hotbar[i].display), "golden")) slot = i;
         if (slot >= 0) hold = true;
       } else if (m.kval("macros-golden-apple") && gappleKey_.pressed(m.kval("macros-golden-apple"))) {
         slot = findHotbar(snap.self, "golden_apple");
         hold = true;
       } else if (m.kval("macros-health-potion") && potionKey_.pressed(m.kval("macros-health-potion"))) {
-        if (snap.self.health >= m.fval("macros-min-health")) return; // only when hurt enough
-        slot = findHotbar(snap.self, "potion");
+        if (m.fval("macros-min-health") < 20.f && snap.self.health >= m.fval("macros-min-health")) return; // only when hurt enough
+        for (int i = 0; i < 9 && slot < 0; i++)
+          if (contains(snap.self.hotbar[i].itemName, "potion") && healName(lower(snap.self.hotbar[i].display))) slot = i;
+        if (slot < 0) slot = findHotbar(snap.self, "potion"); // a name we do not know
         hold = true;
       }
       if (slot >= 0) { wantSlot_ = slot; wantHold_ = hold; wantUntil_ = nowMs() + 300; }
@@ -494,7 +500,7 @@ struct MacrosB : Behavior {
           sawUsing_ = false;
           game.setKey(keys::K_MOUSE_RIGHT, true);
           st_ = St::Use;
-          holdUntil_ = now + 1800;
+          holdUntil_ = now + 2600;
         } else {
           game.useItem(); // throw pearl / fireball / egg
           st_ = St::Restore;
@@ -503,7 +509,8 @@ struct MacrosB : Behavior {
         return;
       case St::Use:
         if (snap.self.usingItem) sawUsing_ = true;
-        if ((sawUsing_ && !snap.self.usingItem) || snap.self.health + snap.self.absorption > healthAt_ + 0.5f || now >= holdUntil_) {
+        // healed without eating: a server that uses it up on the click. While eating it is only natural healing
+        if ((sawUsing_ ? !snap.self.usingItem : snap.self.health + snap.self.absorption > healthAt_ + 0.5f) || now >= holdUntil_) {
           game.setKey(keys::K_MOUSE_RIGHT, false);
           st_ = St::Restore;
           t_ = now + 120;

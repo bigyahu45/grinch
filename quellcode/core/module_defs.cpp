@@ -345,8 +345,8 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Key("macros-golden-head","Golden head",0, "Key to trigger the golden head macro. Set to none to disable the golden head macro"),
   Setting::Key("macros-golden-apple","Golden apple",0, "Key to trigger the golden apple macro. Set to none to disable the golden apple macro"),
   Setting::Key("macros-health-potion","Health potion",0, "Key to trigger the health potion macro. Set to none to disable the health potion macro"),
-  Setting::Float("macros-min-health","Min health",19.0f, 1.0f, 20.0f, 1.0f, 0, "Health threshold to trigger the health potion macro, set to 20 to allow any health value. Default is 13 (7 hearts)"),
-  Setting::Float("macros-rod","Rod",150.0f, 0.0f, 500.0f, 1.0f, 0, "Key to trigger the rod macro. Set to none to disable the rod macro")
+  Setting::Float("macros-min-health","Min health",19.0f, 1.0f, 20.0f, 1.0f, 0, "Health threshold to trigger the health potion macro, set to 20 to allow any health value. Default is 19"),
+  Setting::Float("macros-rod","Rod",150.0f, 0.0f, 500.0f, 1.0f, 0, "With a fishing rod in hand any of these keys casts it and reels it in after this time (ms)")
   }));
   mm.add(Module("auto-item", "Auto Item", "", Category::Utility, Behavior::create("auto-item"), {
   Setting::Bool("auto-item-require-sneak","Require sneak",false, "Only switch tools while sneaking"),
