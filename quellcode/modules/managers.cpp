@@ -359,9 +359,12 @@ bool shieldBreakerArmed(const GameSnapshot& s) {
 }
 
 bool moduleHit(Game& g, const GameSnapshot& s, uint64_t handle) {
-  Module* m = client().mm().byId("shield-breaker-3");
   const EntityInfo* e = byHandle(s, handle);
-  int r = m && m->enabled.load() && m->behavior && e ? m->behavior->takeHit(*m, g, s, *e) : 0;
+  int r = 0;
+  for (const char* id : {"shield-breaker-3", "breach-swap"}) {
+    Module* m = client().mm().byId(id);
+    if (!r && m && m->enabled.load() && m->behavior && e) r = m->behavior->takeHit(*m, g, s, *e);
+  }
   if (r == 2) return false;
   if (r == 0) g.attack(handle);
   registerAttack(handle);

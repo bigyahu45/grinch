@@ -277,38 +277,32 @@ REGISTER_BEHAVIOR(AutoMaceB, "auto-mace");
 
 // ============================================================ Breach Swap
 namespace {
+// The hit itself goes out with the mace in hand, then your slot comes back. The server
+// reads Breach off the held item, so a swap after the hit would change nothing.
 struct BreachSwapB : Behavior {
-  uint64_t lastAttack_ = 0;
-  Timer hold_;
-  Swapper swap_;
-  bool holding_ = false;
-  int slotWanted_ = -1; // swap the shared manager wouldn't grant yet
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
-    const CombatShared& c = combat();
-    if (c.attackAtMs != lastAttack_) {
-      lastAttack_ = c.attackAtMs;
-      const EntityInfo* t = byHandle(s, c.attackHandle);
-      bool player = t && t->kind == EntKind::Player;
-      slotWanted_ = -1;
-      if (player && rng().next01() * 100.f <= m.fval("breach-swap-chance")) {
-        int slot = maceSlot(s.self, true);
-        if (slot >= 0 && slot != s.self.hotbarIndex) slotWanted_ = slot;
-      }
-    }
-    if (slotWanted_ >= 0 && !holding_) { // retries while the switch window is busy
-      swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      if (invq::hold(g, s.self, slotWanted_, 1000, this)) {
-        slotWanted_ = -1;
-        holding_ = true;
-        hold_.reset();
-      }
-    }
-    if (holding_ && hold_.elapsed(150)) { // hold the breach mace for the follow-up window
-      swap_.back(g, s.self);
-      holding_ = false;
-    }
+  static int breachSlot(const PlayerInfo& p) {
+    int best = -1;
+    for (int i = 0; i < 9; i++)
+      if (!p.hotbar[i].empty && p.hotbar[i].breach > 0 && (best < 0 || p.hotbar[i].breach > p.hotbar[best].breach)) best = i;
+    return best;
+  }
+  // 1 = the hit was sent with the mace, 0 = not ours
+  int takeHit(Module& m, Game& g, const GameSnapshot& s, const EntityInfo& t) override {
+    if (t.kind != EntKind::Player || atk::shieldUp(t)) return 0; // a raised shield is for the axe modules
+    int slot = breachSlot(s.self);
+    if (slot < 0 || slot == s.self.hotbarIndex || invq::originalSlot() >= 0) return 0; // none, already held, or a swap is running
+    if (rng().next01() * 100.f > m.fval("breach-swap-chance")) return 0;
+    g.swapAttack(t.handle, slot, true);
+    return 1;
+  }
+  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
+    if (!m.enabled.load() || button != 0 || !down || !s.inGame || s.onScreen || client().gameplayPaused()) return;
+    Game* g = client().game();
+    uint64_t h = g ? g->crosshairEntity() : 0;
+    const EntityInfo* t = h ? byHandle(s, h) : nullptr;
+    if (!t || !atk::mayAttack() || !takeHit(m, *g, s, *t)) return;
+    registerAttack(h);
+    client().swallowClick(); // this was the click's hit
   }
 };
 REGISTER_BEHAVIOR(BreachSwapB, "breach-swap");
