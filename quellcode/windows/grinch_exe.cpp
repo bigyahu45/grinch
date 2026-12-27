@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -33,6 +34,20 @@ std::string utf8(const std::wstring& w) {
   return s;
 }
 [[noreturn]] void fail(const std::string& what) { throw std::runtime_error(what); }
+// UTF-8 text to the console as UTF-16 (printf would send single bytes and break umlauts), or unchanged into a pipe or file.
+void say(const char* format, ...) {
+  char text[2048];
+  va_list args;
+  va_start(args, format);
+  std::vsnprintf(text, sizeof text, format, args);
+  va_end(args);
+  HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD mode, n;
+  wchar_t wide[2048];
+  if (GetConsoleMode(out, &mode)) WriteConsoleW(out, wide, (DWORD)MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 2048) - 1, &n, nullptr);
+  else { std::fputs(text, stdout); std::fflush(stdout); }
+}
+
 [[noreturn]] void failCode(const std::string& what) { fail(what + " (Windows-Fehler " + std::to_string(GetLastError()) + ")"); }
 
 // ---- find the game: a GLFW window whose process has a Java VM in it
@@ -213,7 +228,7 @@ void inject(const Game& g) {
   DeleteFileW(status.c_str());
   std::string answer = attach(g, { "load", "instrument", "false", utf8(jar) + "=" + utf8(status) });
   std::string result = readFile(status);
-  if (result.rfind("OK", 0) == 0) { std::printf("Fertig (%s).\n", result.size() > 3 ? result.c_str() + 3 : "ok"); return; }
+  if (result.rfind("OK", 0) == 0) { say("Fertig (%s).\n", result.size() > 3 ? result.c_str() + 3 : "ok"); return; }
   if (result.rfind("FEHLER ", 0) == 0) fail(result.substr(7));
   for (char& c : answer) if (c == '\n' || c == '\r') c = ' ';
   fail("Java konnte Grinch nicht laden: " + answer);
@@ -221,34 +236,30 @@ void inject(const Game& g) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-  SetConsoleOutputCP(CP_UTF8);
   bool pause = true;
   for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--no-pause")) pause = false;
-  std::printf("Grinch %s f\xC3\xBCr Minecraft 1.21.11 (Fabric)\n\n", GRINCH_VERSION);
+  say("Grinch %s f\xC3\xBCr Minecraft 1.21.11 (Fabric)\n\n", GRINCH_VERSION);
   int code = 0;
   try {
     std::vector<Game> games = findGames();
-    if (games.empty()) std::printf("Warte auf Minecraft ... (Fenster schlie\xC3\x9F""en bricht ab)\n");
-    std::fflush(stdout);
+    if (games.empty()) say("Warte auf Minecraft ... (Fenster schlie\xC3\x9F""en bricht ab)\n");
     while (games.empty()) { Sleep(1000); games = findGames(); }
     size_t pick = 0;
     if (games.size() > 1) {
-      for (size_t i = 0; i < games.size(); i++) std::printf("  %zu: %s (Prozess %lu)\n", i + 1, utf8(games[i].title).c_str(), games[i].pid);
-      std::printf("Welches Minecraft? Nummer: ");
-      std::fflush(stdout);
-      unsigned n = 0;
+      for (size_t i = 0; i < games.size(); i++) say("  %zu: %s (Prozess %lu)\n", i + 1, utf8(games[i].title).c_str(), games[i].pid);
+      say("Welches Minecraft? Nummer: ");
+        unsigned n = 0;
       if (std::scanf("%u", &n) != 1 || n < 1 || n > games.size()) fail("Diese Nummer gibt es nicht");
       std::getchar();
       pick = n - 1;
     }
-    std::printf("Lade Grinch in \"%s\" (Prozess %lu) ...\n", utf8(games[pick].title).c_str(), games[pick].pid);
-    std::fflush(stdout);
+    say("Lade Grinch in \"%s\" (Prozess %lu) ...\n", utf8(games[pick].title).c_str(), games[pick].pid);
     inject(games[pick]);
-    std::printf("In einer Welt \xC3\xB6""ffnet Rechte Shift das Men\xC3\xBC.\n");
+    say("In einer Welt \xC3\xB6""ffnet Rechte Shift das Men\xC3\xBC.\n");
   } catch (const std::exception& e) {
-    std::printf("\nFehler: %s\n", e.what());
+    say("\nFehler: %s\n", e.what());
     code = 1;
   }
-  if (pause) { std::printf("\nEnter schlie\xC3\x9Ft dieses Fenster."); std::fflush(stdout); std::getchar(); }
+  if (pause) { say("\nEnter schlie\xC3\x9Ft dieses Fenster."); std::getchar(); }
   return code;
 }
