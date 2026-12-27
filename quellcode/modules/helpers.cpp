@@ -239,7 +239,9 @@ const EntityInfo* bestTarget(const GameSnapshot& s, const std::string& type, flo
     float d = distTo(s, e);
     if (d > range) continue;
     if (preferHandle && e.handle == preferHandle) { best = &e; break; } // locked target wins
-    float ang = cam.angleTo(effPos(s, e));
+    Vec3 p = effPos(s, e);
+    p.y += std::clamp(cam.eye.y - p.y, 0.f, e.size.y); // the body at eye height, not the feet
+    float ang = cam.angleTo(p);
     if (ang > fovDeg) continue;
     float score;
     if (sort == "Closest") score = d;
