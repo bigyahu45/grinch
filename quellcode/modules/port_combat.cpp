@@ -885,9 +885,7 @@ REGISTER_BEHAVIOR(InstantCrossbowB, "instant-crossbow");
 // ==================================================================== Instant Shield
 namespace {
 struct InstantShieldB : Behavior {
-  bool out_ = false;
-  int prevSlot_ = -1;              // hotbar restore
-  int invSlot_ = -1, invHot_ = -1;  // inventory SWAP pair
+  Borrowed shield_;
   KeyEdge key_;
 
   // frame() rather than tick(): a 20 Hz poll misses fast key taps.
@@ -896,30 +894,13 @@ struct InstantShieldB : Behavior {
     int bind = m.kval("instant-shield-swap-key");
     if (!bind || !key_.pressed(bind)) return;
 
-    if (!out_) {
-      int slot = hotbarFind(s.self, "shield");
-      if (slot >= 0) {
-        prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-        invq::hold(g, s.self, slot, 3600000, this); // held until the key swaps back
-        out_ = true;
-      } else if (m.bval("instant-shield-from-inventory")) {
-        int inv = invFind(s.self, "shield");
-        if (inv >= 0) {
-          invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-          swapToHotbar(g, inv, s.self.hotbarIndex);
-          out_ = true;
-        }
-      }
-    } else { // swap back exactly the way we came
-      if (prevSlot_ >= 0) invq::release(g, s.self);
-      else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-      prevSlot_ = -1; invSlot_ = -1; invHot_ = -1;
-      out_ = false;
-    }
+    if (!shield_.out) shield_.take(g, s, "shield", m.bval("instant-shield-from-inventory"));
+    else shield_.back(g, s);
   }
-  void onDisable(Module& m) override {
-    prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; out_ = false; key_.prev = false;
-    (void)m;
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) shield_.back(*g, client().snap());
+    shield_ = {};
+    key_.prev = false;
   }
 };
 REGISTER_BEHAVIOR(InstantShieldB, "instant-shield");
