@@ -556,19 +556,26 @@ struct AutoItemB : Behavior {
   int prevToolSlot_ = -1;
 
   static const char* toolFor(const std::string& bn) {
+    if (contains(bn, "concrete_powder")) return "shovel"; // names the lists below would get wrong
+    if (contains(bn, "ender_chest") || contains(bn, "iron_") || contains(bn, "copper") || contains(bn, "mud_brick")) return "pickaxe";
     if (contains(bn, "stone") || contains(bn, "ore") || contains(bn, "deepslate") ||
         contains(bn, "granite") || contains(bn, "diorite") || contains(bn, "andesite") ||
         contains(bn, "obsidian") || contains(bn, "netherrack") || contains(bn, "cobble") ||
         contains(bn, "brick") || contains(bn, "quartz") || contains(bn, "amethyst") ||
         contains(bn, "calcite") || contains(bn, "tuff") || contains(bn, "blackstone") ||
-        contains(bn, "basalt") || contains(bn, "concrete") || contains(bn, "ice")) return "pickaxe";
+        contains(bn, "basalt") || contains(bn, "concrete") || contains(bn, "ice") ||
+        contains(bn, "terracotta") || contains(bn, "prismarine") || contains(bn, "purpur") || contains(bn, "furnace") ||
+        contains(bn, "anvil") || contains(bn, "hopper") || contains(bn, "shulker_box") || contains(bn, "nylium") ||
+        contains(bn, "gold_block") || contains(bn, "diamond_block") || contains(bn, "emerald_block") ||
+        contains(bn, "netherite_block") || contains(bn, "lapis_block") || contains(bn, "coal_block")) return "pickaxe";
     if (contains(bn, "dirt") || contains(bn, "grass_block") || contains(bn, "sand") ||
         contains(bn, "gravel") || contains(bn, "clay") || contains(bn, "snow") ||
         contains(bn, "soul_") || contains(bn, "mud") || contains(bn, "farmland") ||
         contains(bn, "podzol") || contains(bn, "moss")) return "shovel";
     if (contains(bn, "log") || contains(bn, "planks") || contains(bn, "wood") ||
         contains(bn, "bamboo") || contains(bn, "fence") || contains(bn, "door") ||
-        contains(bn, "chest") || contains(bn, "bookshelf") || contains(bn, "crafting")) return "axe";
+        contains(bn, "chest") || contains(bn, "bookshelf") || contains(bn, "crafting") ||
+        contains(bn, "stem") || contains(bn, "hyphae") || contains(bn, "barrel") || contains(bn, "pumpkin") || contains(bn, "melon")) return "_axe";
     if (contains(bn, "hay") || contains(bn, "leaves") || contains(bn, "sculk") ||
         contains(bn, "sponge") || contains(bn, "target") || contains(bn, "nether_wart")) return "hoe";
     return nullptr;
@@ -576,8 +583,8 @@ struct AutoItemB : Behavior {
   static int tier(const std::string& item) {
     if (contains(item, "netherite")) return 6;
     if (contains(item, "diamond")) return 5;
-    if (contains(item, "golden")) return 4;
-    if (contains(item, "iron")) return 3;
+    if (contains(item, "golden")) return contains(item, "sword") ? 1 : 4; // fast to dig with, weak to hit with
+    if (contains(item, "iron") || contains(item, "copper")) return 3;
     if (contains(item, "stone")) return 2;
     if (contains(item, "wooden")) return 1;
     return 0;
@@ -667,18 +674,13 @@ struct AutoItemB : Behavior {
       }
     }
 
-    // ---- auto axe: switch to the axe while an enemy is in our face (shield-breaker stance)
+    // ---- auto axe: switch to the axe while an enemy next to us holds a shield up
     if (m.bval("auto-item-auto-axe") && !snap.onScreen) {
       const EntityInfo* t = bestTarget(snap, "Players", 3.2f, 180.f, true);
-      bool engaged = false;
-      if (t) { // are they looking at us?
-        Vec3 toUs = (snap.self.pos - t->pos).normalized();
-        Vec3 theirLook = mcLookDir(t->yaw, t->pitch);
-        engaged = toUs.dot(theirLook) > 0.6f;
-      }
+      bool engaged = t && atk::shieldUp(*t);
       if (engaged && (axePrevSlot_ >= 0 || contains(snap.self.heldName, "sword"))) {
         // re-asserted every frame while engaged: the axe stays out for the whole stance
-        int axe = bestHotbar(snap.self, "axe");
+        int axe = bestHotbar(snap.self, "_axe");
         if (axe >= 0 && invq::hold(game, snap.self, axe, 3600000)) { axePrevSlot_ = axe; axeSwapBackMs_ = now + 700; }
       } else if (axePrevSlot_ >= 0 && now >= axeSwapBackMs_) {
         invq::release(game, snap.self);
@@ -702,8 +704,12 @@ struct AutoItemB : Behavior {
         contains(snap.self.heldName, "lava_bucket") && now >= nextLavaMs_) {
       const EntityInfo* t = bestTarget(snap, "Players", 3.5f, 180.f, true);
       if (t && game.blockNameAt(t->pos) != "lava") {
-        Vec3 below(std::floor(t->pos.x), std::floor(t->pos.y - 1.f), std::floor(t->pos.z));
-        game.useItemOn(Vec3(t->pos.x, t->pos.y, t->pos.z), below, 1 /*UP*/);
+        // a bucket pours where you look, not at the block that is clicked
+        float yaw, pitch;
+        anglesTo(snap.self.eye, t->pos, yaw, pitch);
+        rot::snap(yaw, pitch);
+        game.useItem();
+        rot::snap(snap.self.yaw, snap.self.pitch);
         nextLavaMs_ = now + 2500;
       }
     }
@@ -718,8 +724,9 @@ struct AutoItemB : Behavior {
             waterRestoreMs_ = now + 250;
           }
         } else if (now >= waterRestoreMs_) {
-          Vec3 below(std::floor(snap.self.pos.x), std::floor(snap.self.pos.y - 1.f), std::floor(snap.self.pos.z));
-          game.useItemOn(Vec3(snap.self.pos.x, snap.self.pos.y, snap.self.pos.z), below, 1 /*UP*/);
+          rot::snap(snap.self.yaw, 90.f); // a bucket pours where you look
+          game.useItem();
+          rot::snap(snap.self.yaw, snap.self.pitch);
           nextWaterMs_ = now + (uint64_t)((11.f - m.fval("auto-item-water-speed")) * 100.f);
         }
       }
