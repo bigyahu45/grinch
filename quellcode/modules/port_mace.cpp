@@ -939,20 +939,14 @@ REGISTER_BEHAVIOR(InstantLungeB, "instant-lunge");
 
 // ============================================================ Spear Damage Indicator
 namespace {
+// While a spear is lowered (right click held) its hit grows with your speed toward where you
+// look: what it would deal right now to a target that stands still, before armor.
 struct SpearDamageIndicatorB : Behavior {
-  FallTracker fall_;
-  uint64_t lastAttack_ = 0;
   float dmg_ = 0.f;
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame) return;
-    float fall = fall_.update(s.self);
-    if (s.self.onGround) dmg_ = 0.f; // accumulation resets when you land
-    const CombatShared& c = combat();
-    if (c.attackAtMs != lastAttack_ && holdingLike(s.self, "spear")) {
-      lastAttack_ = c.attackAtMs;
-      dmg_ += 2.f + fall * 0.5f; // spear smash damage grows with the fall
-    }
+  void tick(Module& m, Game&, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !s.inGame) return;
+    dmg_ = s.self.usingItem && holdingLike(s.self, "spear")
+        ? hearts::spearDamage(s.self.heldName, (s.self.pos - s.self.prevPos).dot(mcLookDir(s.self.yaw, s.self.pitch))) : 0.f;
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame || dmg_ <= 0.f) return;

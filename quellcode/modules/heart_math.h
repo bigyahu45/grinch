@@ -102,6 +102,13 @@ inline const WeaponStat* weaponOf(const std::string& item) {
   return nullptr;
 }
 inline float weaponDamage(const std::string& item) { auto* w = weaponOf(item); return w ? w->damage : 1.f; } // a fist is 1
+// A lowered spear's hit (KineticWeapon.damageEntities) at `speed` blocks per tick toward the target.
+// It adds to the bare 1 damage of a player: the spear's own damage only counts for a stab.
+inline float spearDamage(const std::string& item, float speed) {
+  auto is = [&](const char* m) { return item.find(m) != std::string::npos; };
+  float mult = is("netherite_") ? 1.2f : is("diamond_") ? 1.075f : is("iron_") ? 0.95f : is("stone_") || is("copper_") ? 0.82f : 0.7f;
+  return 1.f + std::floor(std::max(0.f, speed) * 20.f * mult);
+}
 inline float weaponSpeed(const std::string& item) { auto* w = weaponOf(item); return w ? w->speed : 4.f; }
 
 inline void armorTotals(const GearInfo& g, float& armor, float& toughness) {
