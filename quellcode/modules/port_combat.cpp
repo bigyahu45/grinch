@@ -957,7 +957,12 @@ struct KeepSprintB : Behavior {
       }
     }
   }
-  void onDisable(Module& m) override { waiting_ = false; lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override { // W is let go right now: give it back
+    Game* g = client().game();
+    if (waiting_ && g && client().keyDown(keys::K_W)) { g->setKey(keys::K_W, true); g->setSprint(true); }
+    waiting_ = false;
+  }
 };
 REGISTER_BEHAVIOR(KeepSprintB, "keep-sprint");
 } // namespace
