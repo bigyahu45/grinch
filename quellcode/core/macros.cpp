@@ -34,7 +34,8 @@ bool macroAllowed(const Macro& m, const PlayerInfo& self) {
 Macro& Macros::add() {
   Macro m;
   m.id = nextId_++;
-  m.name = "Macro " + std::to_string(list.size() + 1);
+  auto taken = [&](const std::string& n) { return std::any_of(list.begin(), list.end(), [&](const Macro& o) { return o.name == n; }); };
+  for (size_t n = list.size() + 1; m.name.empty() || taken(m.name); n++) m.name = "Macro " + std::to_string(n);
   list.push_back(std::move(m));
   return list.back();
 }
