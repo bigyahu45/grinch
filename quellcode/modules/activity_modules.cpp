@@ -493,14 +493,14 @@ public:
     auto p = card(m, s, dl, color, "Player Bypass", 310, heightPx, 194);
     dl.text(p + Vec2(12, 38), status_, theme::textDim(), 12);
     std::string refinement = !m.bval("player-bypass-pinpoint") ? "Age ranking disabled" : !worker_.running() ? "Age ranking unavailable" : fit_ ? ("Age ranking: " + std::to_string(fit_->progress()) + "%  /  " + std::to_string(fit_->uniqueChunks) + " chunks") : (worker_.busy() ? "Age ranking: computing" : "Age ranking: collecting observations");
-    dl.text(p + Vec2(12, 58), refinement, fit_ && fit_->pinpointed ? color : theme::text(), 12);
+    dl.text(p + Vec2(12, 58), refinement, fit_ && fit_->pinpointed && !theme::light() ? color : theme::text(), 12);
     dl.text(p + Vec2(12, 78), "Estimated activity; player and Y unconfirmed", theme::textDim(), 11);
     std::string survey = m.bval("player-bypass-survey") ? survey_.status() : "Return survey disabled";
     if (survey.size() > 45) survey = survey.substr(0, 42) + "...";
     dl.text(p + Vec2(12, 99), survey, theme::textDim(), 11);
     if (mini) {
       Vec2 origin = p + Vec2(12, 126); constexpr float cell = 5.f;
-      dl.rectFilled(origin, origin + Vec2(105, 105), opacity(theme::tint(theme::RAISED), 230), 0);
+      dl.rectFilled(origin, origin + Vec2(105, 105), theme::light() ? 0xE62A2A2Au : opacity(theme::tint(theme::RAISED), 230), 0); // stays dark: its cells are pastel and white
       a::Chunk center = focusView ? focusView->peak : a::chunkOf(pos(s.self.pos));
       auto plot = [&](a::Chunk c, uint32_t col) {
         int x = c.x - center.x + 10, z = c.z - center.z + 10;
@@ -515,9 +515,9 @@ public:
       dl.text(p + Vec2(130, 153), focusView ? coordinates(focusView->center) : "No candidate area", theme::text(), 11);
       const char* legend = focusView && focusView->narrowed ? "Narrowed to 3 x 3" :
         area && area->uniform ? "Search boundary" : "Accent  possible area";
-      dl.text(p + Vec2(130, 174), legend, color, 11);
+      dl.text(p + Vec2(130, 174), legend, theme::light() ? theme::text() : color, 11); // a pastel cannot be read on white
       dl.text(p + Vec2(130, 193), "White  your chunk", theme::text(), 11);
-      dl.text(p + Vec2(130, 212), "Yellow  observe next", theme::YELLOW, 11);
+      dl.text(p + Vec2(130, 212), "Yellow  observe next", theme::light() ? theme::text() : theme::YELLOW, 11);
       dl.text(p + Vec2(12, 237), "Survey movement is manual", theme::textDim(), 10);
     }
   }
