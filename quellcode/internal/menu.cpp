@@ -1168,11 +1168,11 @@ static void drawWindow() {
   else if (sel != kAppearance && !mods.empty() && std::none_of(mods.begin(), mods.end(), [&](Module* m) { return m->id == sel; })) sel = mods[0]->id;
   const bool hasSel = g_page != PProfiles && (sel == kAppearance || g_page == PFriends || g_page == PMacros || !mods.empty() || !q.empty()) && !sel.empty();
 
-  if (wide && hasSel) {
+  if (wide && (hasSel || (g_onlyOn && g_page < PFavorites))) { // an empty "On" list keeps its place, or All would jump away from the mouse
     const float iw = std::min(360.f, std::floor(W * 0.40f));
     drawList(body, bodyW - iw, H, mods, q);
     line(dl, { p.x + W - iw, p.y + 1.f }, { p.x + W - iw, p.y + H - 1.f });
-    drawInspector({ p.x + W - iw, p.y }, iw, H, sel, false);
+    if (hasSel) drawInspector({ p.x + W - iw, p.y }, iw, H, sel, false);
   } else if (g_detail && hasSel) drawInspector(body, bodyW, H, sel, true);
   else drawList(body, bodyW, H, mods, q);
   ImGui::End();
