@@ -190,7 +190,7 @@ struct AnchorPlacerB : Behavior {
     if (!s.inGame || client().gameplayPaused()) return;
     if (!delay_.elapsed(rangeMs(m, "anchor-placer-delay"))) return;
     Vec3 cell;
-    if (!lookPlaceCell(g, s, cell)) return; // where your crosshair lands (reference: the crosshair block)
+    if (!lookPlaceCell(g, s, cell) || cellHasPlayer(s, cell)) return; // where your crosshair lands (reference: the crosshair block)
     Swapper sw;
     if (m.enumVal("anchor-placer-swap") == "Swap") {
       if (!sw.swapTo(g, s.self, "respawn_anchor")) return;
