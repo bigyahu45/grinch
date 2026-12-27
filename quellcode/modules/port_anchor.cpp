@@ -1501,19 +1501,34 @@ REGISTER_BEHAVIOR(AutoCartB, "auto-cart");
 
 namespace {
 struct CartAuraB : Behavior {
-  uint64_t target_ = 0;
+  uint64_t target_ = 0, nextHit_ = 0;
+  void onDisable(Module& m) override { if (Game* g = client().game()) sword_.finish(*g, client().snap().self, m.bval("cart-aura-swap-back")); stage_ = 0; target_ = 0; }
   Timer react_, swap_, back_;
   int stage_ = 0; // 0 idle, 1 swapped to sword, 2 hit
   Swapper sword_;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    const EntityInfo* cart = findNamed(s, "minecart", 6.f);
-    if (!cart) { target_ = 0; stage_ = 0; return; }
-    if (target_ != cart->handle) { target_ = cart->handle; react_.reset(); stage_ = 0; }
-    // acquisition FOV cone
-    float ang = s.camera().angleTo(cart->pos);
-    if (m.fval("cart-aura-target-fov") < 360.f && ang > m.fval("cart-aura-target-fov") * 0.5f) return;
+    // nearest cart inside the FOV cone and in reach
+    const float fov = m.fval("cart-aura-target-fov");
+    const EntityInfo* cart = nullptr;
+    float nd = std::max(reachLimit(), 3.f);
+    for (auto& e : s.entities) {
+      if (e.dead || e.kind == EntKind::Item || !contains(lower(e.typeName), "minecart")) continue;
+      if (e.handle != target_ && fov < 360.f && s.camera().angleTo(e.pos) > fov * 0.5f) continue;
+      float d = AutoHitCrystalB::boxDist(s, e);
+      if (e.handle == target_) d = 0.f; // finish the one we started on
+      if (AutoHitCrystalB::boxDist(s, e) <= std::max(reachLimit(), 3.f) && d <= nd) { nd = d; cart = &e; }
+    }
+    if (!cart) { // broken or gone: back to your slot
+      if (stage_ && back_.elapsed((uint64_t)m.fval("cart-aura-swap-back-delay"))) {
+        sword_.finish(g, s.self, m.bval("cart-aura-swap-back"));
+        stage_ = 0;
+      }
+      target_ = 0;
+      return;
+    }
+    if (target_ != cart->handle) { target_ = cart->handle; react_.reset(); reactMs_ = rangeMs(m, "cart-aura-reaction-delay"); if (stage_ == 2) stage_ = 1; }
     // aim starts immediately, only the attack waits for the reaction delay
     Vec3 p = aimPoint(s, *cart, true);
     if (m.bval("cart-aura-humanized-aim")) {
@@ -1522,21 +1537,20 @@ struct CartAuraB : Behavior {
     }
     float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
     rot::write(yaw, pitch, rot::Prio::Combat); // continuous lock; the manager arbitrates
-    if (stage_ == 0 && react_.elapsed(rangeMs(m, "cart-aura-reaction-delay"))) {
-      if (hotbarFind(s.self, "sword") < 0) stage_ = 2; // no sword, hit with whatever
-      else if (sword_.swapTo(g, s.self, "sword", 3600000)) { stage_ = 1; swap_.reset(); }
-      // else: switch pending, retry next tick
+    if (!react_.elapsed(reactMs_)) return;
+    if (stage_ == 0) {
+      if (hotbarFind(s.self, "sword") >= 0 && !holdingLike(s.self, "sword") && !sword_.swapTo(g, s.self, "sword", 3600000)) return; // switch pending
+      stage_ = 1; swap_.reset(); nextHit_ = 0;
+      return;
     }
-    if (stage_ == 1 && swap_.elapsed((uint64_t)m.fval("cart-aura-swap-delay"))) {
-      g.attack(cart->handle);
-      registerAttack(cart->handle);
-      stage_ = 2; back_.reset();
-    }
-    if (stage_ == 2 && back_.elapsed((uint64_t)m.fval("cart-aura-swap-back-delay"))) {
-      sword_.finish(g, s.self, m.bval("cart-aura-swap-back"));
-      stage_ = 0; react_.reset(); target_ = 0;
-    }
+    // stay on the sword until the cart is broken: swapping back after every hit left each one too weak
+    if (!swap_.elapsed((uint64_t)m.fval("cart-aura-swap-delay")) || nowMs() < nextHit_ || !atk::mayAttack(50)) return;
+    g.attack(cart->handle);
+    registerAttack(cart->handle);
+    nextHit_ = nowMs() + rangeMs(m, "cart-aura-attack-delay");
+    stage_ = 2; back_.reset();
   }
+  uint64_t reactMs_ = 0;
 };
 REGISTER_BEHAVIOR(CartAuraB, "cart-aura");
 } // namespace
