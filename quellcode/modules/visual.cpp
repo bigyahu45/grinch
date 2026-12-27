@@ -107,7 +107,7 @@ namespace {
 struct HudB : Behavior {
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load() || !hudbox::shown(m)) return;
-    float scale = m.fval("hud-scale");
+    float scale = m.fval("hud-scale") * m.fval("hud-hud-scale") / 115.f;
     float base = 16.f * scale;
     bool lowercase = m.bval("hud-lower-case"); // not `lower`: that's the string helper
     bool bg = m.bval("hud-background");
@@ -181,6 +181,7 @@ struct HudB : Behavior {
       float lx = lineX(logoW);
       for (size_t i = 0; i < logo.size(); i++) {
         uint32_t c = theme::hueColor(hue, 0.8f + 0.2f * (float)i / std::max(1, (int)logo.size() - 1));
+        if (shadow) dl.text(Vec2(lx + 1.f, y + 1.f), std::string(1, logo[i]), 0x99000000u, base * 1.4f);
         dl.text(Vec2(lx, y), std::string(1, logo[i]), c, base * 1.4f);
         lx += dl.textSize(std::string(1, logo[i]), base * 1.4f).x;
       }
