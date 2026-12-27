@@ -1240,8 +1240,10 @@ struct SwapHitB : Behavior {
 
     // our WndProc runs before the game: swallow the click, swap now, and issue
     // the hit ourselves after the configured delay.
-    prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-    invq::hold(*g, s.self, slot, 3600000, this); // held until the swap-back delay restores it
+    int prev = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
+    uint64_t holdMs = (uint64_t)(m.fval("swap-hit-swap-delay") + m.fval("swap-hit-swap-back-delay")) + 1000;
+    if (!invq::hold(*g, s.self, slot, holdMs, this)) return; // switch window busy: a normal hit
+    prevSlot_ = prev;
     target_ = t->handle;
     pending_ = true;
     hitAt_ = nowMs() + (uint64_t)m.fval("swap-hit-swap-delay");
@@ -1271,6 +1273,8 @@ struct SwapHitB : Behavior {
     }
   }
   void onDisable(Module& m) override {
+    Game* g = client().game();
+    if (g && (pending_ || swapped_) && prevSlot_ >= 0) invq::release(*g, client().snap().self);
     pending_ = false; swapped_ = false; prevSlot_ = -1; target_ = 0;
     (void)m;
   }
