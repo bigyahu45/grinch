@@ -893,7 +893,10 @@ namespace {
 struct ExtendedReachB : Behavior {
   uint64_t lastAttack_ = 0;
   bool active_ = false;
+  bool set_ = false; // we changed the reach
+  void onEnable(Module& m) override { active_ = rng().next01() * 100.f <= m.fval("extended-reach-chance"); }
   void onDisable(Module&) override {
+    set_ = false;
     if (Game* g = client().game()) g->setReach(3.f);
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
@@ -901,15 +904,19 @@ struct ExtendedReachB : Behavior {
     if (!s.inGame) return;
     std::string held = lower(s.self.heldName);
     bool weapon = (m.bval("extended-reach-weapons-sword") && contains(held, "sword")) ||
-                 (m.bval("extended-reach-weapons-axe") && contains(held, "axe")) ||
+                 (m.bval("extended-reach-weapons-axe") && contains(held, "_axe")) ||
                  (m.bval("extended-reach-weapons-mace") && contains(held, "mace"));
-    if (!weapon) return;
+    if (!weapon) { // put away: back to normal
+      if (set_) { g.setReach(3.f); set_ = false; }
+      return;
+    }
     const CombatShared& c = combat();
     if (c.attackAtMs != lastAttack_) { // re-roll the chance per hit
       lastAttack_ = c.attackAtMs;
       active_ = rng().next01() * 100.f <= m.fval("extended-reach-chance");
     }
     g.setReach(active_ ? 4.0f : 3.0f);
+    set_ = true;
   }
 };
 REGISTER_BEHAVIOR(ExtendedReachB, "extended-reach");
