@@ -266,8 +266,13 @@ struct AutoDrainB : Behavior {
     }
 
     // get an empty bucket: hotbar swap, else silent inventory SWAP
-    if (m.enumVal("auto-drain-swap") == "Normal" && bucket_.swapTo(g, s.self, "bucket")) {
-      // swapped: scoop on the next window
+    int empty = -1; // not a water or lava bucket
+    for (int i = 0; i < 9 && empty < 0; i++)
+      if (!s.self.hotbar[i].empty && isId(lower(s.self.hotbar[i].itemName), "bucket")) empty = i;
+    if (m.enumVal("auto-drain-swap") == "Normal" && empty >= 0) {
+      int before = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
+      if (!invq::hold(g, s.self, empty, 600, &bucket_)) return; // switch pending: retry
+      bucket_.prevSlot = before; // swapped: scoop on the next window
     } else {
       int inv = -1;
       for (int j = 0; j < 27; j++)
