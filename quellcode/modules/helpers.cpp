@@ -224,6 +224,16 @@ const EntityInfo* byHandle(const GameSnapshot& s, uint64_t handle) {
   return nullptr;
 }
 
+// Angle from the view to the body, at the height we look at: up close the feet are far off the view.
+float viewAngle(const GameSnapshot& s, const EntityInfo& e) {
+  CameraInfo cam = s.camera();
+  Vec3 p = effPos(s, e);
+  float flat = std::hypot(p.x - cam.eye.x, p.z - cam.eye.z);
+  float look = cam.eye.y - flat * std::tan(cam.pitchDeg / 57.29577951f);
+  p.y = std::max(p.y, std::min(look, p.y + e.size.y));
+  return cam.angleTo(p);
+}
+
 const EntityInfo* bestTarget(const GameSnapshot& s, const std::string& type, float range,
                              float fovDeg, bool invisibles, uint64_t preferHandle,
                              const std::string& sort) {
@@ -239,7 +249,7 @@ const EntityInfo* bestTarget(const GameSnapshot& s, const std::string& type, flo
     float d = distTo(s, e);
     if (d > range) continue;
     if (preferHandle && e.handle == preferHandle) { best = &e; break; } // locked target wins
-    float ang = cam.angleTo(effPos(s, e));
+    float ang = viewAngle(s, e);
     if (ang > fovDeg) continue;
     float score;
     if (sort == "Closest") score = d;

@@ -966,7 +966,7 @@ struct KillAuraB : Behavior {
     // sticky targeting: keep the current one until it dies, stops being an
     // enemy, or slips out of reach (+0.5 hysteresis) — no crosshair flip-flop.
     const EntityInfo* t = byHandle(s, target_);
-    if (t && (t->dead || !isEnemyOf(s, *t, false) || eyeToBox(s, *t) > reach + 0.5f)) t = nullptr;
+    if (t && (t->dead || (t->kind == EntKind::Player && !isEnemyOf(s, *t, false)) || eyeToBox(s, *t) > reach + 0.5f)) t = nullptr;
     // Sticky Targeting off: pick fresh every tick (the reaction delay only
     // restarts when the pick actually changes)
     uint64_t prevTarget = target_;
@@ -979,7 +979,7 @@ struct KillAuraB : Behavior {
       // (the reference TargetManager), else our own pick
       const EntityInfo* p = tgt::primary(s);
       if (p && (!playersOnly || p->kind == EntKind::Player) && eyeToBox(s, *p) <= reach &&
-          (fov >= 360.f || s.camera().angleTo(p->pos) <= fov * 0.5f)) t = p;
+          (fov >= 360.f || viewAngle(s, *p) <= fov * 0.5f)) t = p;
       else t = bestTarget(s, playersOnly ? "Players" : "", reach + 2.f, fov >= 360.f ? 360.f : fov * 0.5f, true, 0); // fov = whole cone
       if (t && eyeToBox(s, *t) > reach) t = nullptr; // bestTarget measures to the feet, reach is to the box
       target_ = t ? t->handle : 0;
@@ -1063,16 +1063,8 @@ REGISTER_BEHAVIOR(KillAuraB, "kill-aura");
 
 // ==================================================================== No Miss Delay
 namespace {
-struct NoMissDelayB : Behavior {
-  uint64_t vanillaUntil_ = 0;
-  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
-    if (!m.enabled.load() || !down || button != 0 || !s.inGame) return;
-    Game* g = client().game();
-    if (!g) return;
-    if (g->crosshairEntity() != 0) return; // the click hit: no miss penalty applies
-    // humanize: sometimes let vanilla keep the miss cooldown.
-    if (rng().next01() * 100.f < m.fval("no-miss-delay-humanize")) vanillaUntil_ = nowMs() + 600;
-  }
+// A swing at air empties the attack charge, here and on the server, so the next hit is weak.
+// Only not making that swing keeps the charge: the click never reaches the game.
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;

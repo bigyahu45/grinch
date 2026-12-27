@@ -86,6 +86,7 @@ uint32_t entityColor(const GameSnapshot& s, const EntityInfo& e, uint32_t enemyC
 
 // ---------------------------------------------------------------- targeting
 const EntityInfo* byHandle(const GameSnapshot& s, uint64_t handle);
+float viewAngle(const GameSnapshot& s, const EntityInfo& e); // view to body, degrees
 // Best target within fovDeg (angle from the crosshair) + range, honoring filters.
 // sort: "" = crosshair then close (default), "Closest", "Crosshair", "Lowest HP",
 // "Lowest Armor". Players must pass friends/teams; mobs and crystals only
