@@ -966,83 +966,148 @@ void outlineGradient(DrawList& dl, Vec2 tl, Vec2 br, uint32_t top, uint32_t bott
   }
 }
 
+// "Targets" of Player ESP
+bool espWants(const Module& m, const EntityInfo& e) {
+  auto on = [&](const char* what) { return m.bval((std::string("player-esp-targets-") + what).c_str()); };
+  const size_t c = e.typeName.find(':');
+  const std::string n = c == std::string::npos ? e.typeName : e.typeName.substr(c + 1);
+  auto is = [&](std::initializer_list<const char*> names) { return std::any_of(names.begin(), names.end(), [&](const char* x) { return n == x; }); };
+  switch (e.kind) {
+    case EntKind::Player: return on("players");
+    case EntKind::Crystal: return on("crystals");
+    case EntKind::Item: return on("items");
+    case EntKind::Projectile: case EntKind::Fireball: return on("projectiles");
+    case EntKind::Hostile: case EntKind::Passive: break;
+    default:
+      if (contains(n, "boat") || contains(n, "raft") || contains(n, "minecart")) return on("vehicles");
+      return on("decorations") && is({"item_frame", "glow_item_frame", "painting", "leash_knot"});
+  }
+  if (n == "armor_stand") return on("decorations");
+  return (e.kind == EntKind::Hostile && on("monsters")) ||
+    (on("bosses") && is({"ender_dragon", "wither", "warden", "elder_guardian"})) ||
+    (on("nether") && is({"blaze", "ghast", "happy_ghast", "magma_cube", "piglin", "piglin_brute", "zombified_piglin", "hoglin", "zoglin", "strider", "wither_skeleton"})) ||
+    (on("end") && is({"enderman", "endermite", "shulker", "ender_dragon"})) ||
+    (on("aquatic") && is({"cod", "salmon", "tropical_fish", "pufferfish", "squid", "glow_squid", "dolphin", "turtle", "axolotl", "tadpole", "nautilus", "guardian", "elder_guardian", "drowned"})) ||
+    (on("tameable") && is({"wolf", "cat", "parrot", "horse", "donkey", "mule", "llama", "trader_llama", "camel", "nautilus"})) ||
+    (on("ambient") && n == "bat") ||
+    (on("friendly") && e.kind == EntKind::Passive && n != "bat");
+}
+
 struct PlayerEspB : Behavior {
+  void healthBar(Module& m, DrawList& dl, const EntityInfo& e, Vec2 tl, Vec2 br) {
+    const std::string side = m.enumVal("player-esp-health-position");
+    const bool flat = side == "Bottom" || side == "Top";
+    const float frac = std::max(0.f, std::min(1.f, e.health / std::max(1.f, e.maxHealth)));
+    const uint32_t col = lerpColor(m.cval("player-esp-health-low"), m.cval("player-esp-health-high"), frac);
+    const Vec2 a = side == "Right" ? Vec2(br.x + 3.f, tl.y) : side == "Bottom" ? Vec2(tl.x, br.y + 3.f) : side == "Top" ? Vec2(tl.x, tl.y - 7.f) : Vec2(tl.x - 7.f, tl.y);
+    const Vec2 b = flat ? Vec2(br.x, a.y + 4.f) : Vec2(a.x + 4.f, br.y);
+    dl.rectFilled(a, b, 0x99000000u, 2.f);
+    const Vec2 fa = flat ? a : Vec2(a.x, b.y - (b.y - a.y) * frac), fb = flat ? Vec2(a.x + (b.x - a.x) * frac, b.y) : b;
+    dl.rectFilled(fa, fb, col, 2.f);
+    if (m.bval("player-esp-health-shine") && frac > 0.f) { // a highlight that runs along the bar
+      const float t = (float)(nowMs() % 1600) / 1600.f, from = std::max(0.f, t - 0.12f), to = std::min(1.f, t + 0.12f);
+      const Vec2 way = fb - fa;
+      if (flat) dl.rectFilled(Vec2(fa.x + way.x * from, fa.y), Vec2(fa.x + way.x * to, fb.y), 0x70FFFFFFu, 0.f);
+      else dl.rectFilled(Vec2(fa.x, fb.y - way.y * to), Vec2(fb.x, fb.y - way.y * from), 0x70FFFFFFu, 0.f);
+    }
+    if (m.bval("player-esp-health-text")) {
+      const std::string t = std::to_string((int)std::ceil(e.health));
+      const Vec2 ts = dl.textSize(t, 11.f);
+      const Vec2 at = side == "Right" ? Vec2(b.x + 3.f, fa.y - ts.y * 0.5f) : flat ? Vec2(b.x + 3.f, a.y + 2.f - ts.y * 0.5f) : Vec2(a.x - 3.f - ts.x, fa.y - ts.y * 0.5f);
+      dl.text(at + Vec2(1.f, 1.f), t, 0xB0000000u, 11.f);
+      dl.text(at, t, theme::TEXT, 11.f);
+    }
+  }
+
+  // Corners: an L at every corner. Brackets: [ ] at the sides.
+  void brackets(DrawList& dl, Vec2 tl, Vec2 br, uint32_t top, uint32_t bottom, float th, bool sides) {
+    const float w = br.x - tl.x, h = br.y - tl.y, lx = w * 0.25f, ly = sides ? h * 0.5f : std::min(h * 0.25f, w * 0.5f);
+    auto corner = [&](float x, float y, float dx, float dy, uint32_t c) {
+      dl.line(Vec2(x, y), Vec2(x + dx, y), c, th);
+      dl.line(Vec2(x, y), Vec2(x, y + dy), c, th);
+    };
+    corner(tl.x, tl.y, lx, ly, top); corner(br.x, tl.y, -lx, ly, top);
+    corner(tl.x, br.y, lx, -ly, bottom); corner(br.x, br.y, -lx, -ly, bottom);
+  }
+
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
     if (!m.enabled.load()) return;
     if (!snap.inGame) return;
-    float maxDist = chunkRange(m.fval("player-esp-range"));
-    bool invisibles = m.bval("player-esp-invisibles");
-    bool boxOn = m.bval("player-esp-box");
-    std::string mode = m.enumVal("player-esp-box-mode");
-    float th = m.fval("player-esp-box-thickness");
-    float round = m.fval("player-esp-box-rounding");
+    const float maxDist = std::min(chunkRange(m.fval("player-esp-range")), m.fval("player-esp-max-distance"));
+    const bool invisibles = m.bval("player-esp-invisibles") && m.bval("player-esp-show-invisibles");
+    const std::string mode = m.enumVal("player-esp-box-mode"), style = m.enumVal("player-esp-style");
+    const float th = m.fval("player-esp-box-thickness"), round = m.fval("player-esp-box-rounding");
+    const uint32_t fill = (uint32_t)(m.fval("player-esp-fill-alpha") * 255.f);
+    const bool custom = !m.bval("player-esp-menu-color");
 
-    for (auto& e : snap.entities) {
-      if (!entityShown(snap, e, invisibles)) continue;
-      Vec3 p = effPos(snap, e);
-      if (snap.self.pos.distTo(p) > maxDist) continue;
-      const bool custom = !m.bval("player-esp-menu-color");
+    for (const EntityInfo* ep : nearest(snap, maxDist, (int)m.fval("player-esp-limit"), [&](const EntityInfo& e) {
+           return espWants(m, e) && (e.kind == EntKind::Player ? entityShown(snap, e, invisibles) : !e.dead); })) {
+      const EntityInfo& e = *ep;
       uint32_t col = custom ? m.cval("player-esp-color") : entityColor(snap, e, m.bval("player-esp-box-color") ? theme::accent() : 0);
       if (e.friend_) col = m.cval("player-esp-friend-color");
-      const uint32_t low = custom && !e.friend_ && m.bval("player-esp-features-gradient") ? m.cval("player-esp-gradient-color") : col;
-      Box3 b = entBox(e, 0.f);
+      uint32_t low = custom && !e.friend_ && m.bval("player-esp-features-gradient") ? m.cval("player-esp-gradient-color") : col, top = col;
+      if (low != col && m.bval("player-esp-animated")) { // the two colors breathe into each other
+        const float k = 0.3f - 0.3f * std::cos((float)(nowMs() % 100000) * 0.001f * m.fval("player-esp-animation-speed"));
+        top = lerpColor(col, low, k); low = lerpColor(low, col, k);
+      }
+      const Box3 b = entBox(e, 0.f);
+      Vec2 tl, br;
+      if (!projBox(snap, b, tl, br)) continue;
 
-      if (boxOn) {
-        if (mode == "3D outline") {
-          drawBox3D(dl, snap, b, col, th);
-        } else {
-          Vec2 tl, br;
-          if (!projBox(snap, b, tl, br)) continue;
-          float w = br.x - tl.x, h = br.y - tl.y;
-          float r = round * std::min(w, h) * 0.5f;
-          if (mode == "2D fill") fillGradient(dl, tl, br, withAlpha(col, 0x30), withAlpha(low, 0x30), r);
-          else if (mode == "3D fill") fillGradient(dl, tl, br, withAlpha(col, 0x26), withAlpha(low, 0x26), r);
-          else if (low == col) dl.rectOutline(tl, br, col, th, r); // 2D outline
-          else outlineGradient(dl, tl, br, col, low, th);
+      if (m.bval("player-esp-box")) {
+        const float r = std::max(round * std::min(br.x - tl.x, br.y - tl.y) * 0.5f, m.fval("player-esp-rounding"));
+        const bool flat = mode[0] == '2';
+        if (flat && m.bval("player-esp-features-glow")) {
+          const int n = 4;
+          for (int i = 1; i <= n; i++) {
+            const float g = m.fval("player-esp-glow-strength") * (float)i / (float)n;
+            dl.rectOutline(tl - Vec2(g, g), br + Vec2(g, g), withAlpha(top, (uint32_t)(0x68 * (n + 1 - i) / n)), m.fval("player-esp-glow-strength") / n, r + g);
+          }
+        }
+        if (mode == "3D outline") drawBox3D(dl, snap, b, top, th);
+        else if (mode == "2D outline") {
+          if (style != "Box") brackets(dl, tl, br, top, low, th, style == "Brackets");
+          else if (low == top) dl.rectOutline(tl, br, top, th, r);
+          else outlineGradient(dl, tl, br, top, low, th);
+        } else if (m.bval("player-esp-features-fill")) {
+          if (flat) fillGradient(dl, tl, br, withAlpha(top, fill), withAlpha(low, fill), r);
+          else fillBox(snap, b, dl, withAlpha(top, fill));
         }
       }
+      if (e.kind != EntKind::Player) continue;
 
-      // health bar along the right edge of the 2D hull
-      if (m.bval("player-esp-health-bar")) {
-        Vec2 tl, br;
-        if (projBox(snap, b, tl, br)) {
-          float h = br.y - tl.y;
-          float frac = std::max(0.f, std::min(1.f, e.health / std::max(1.f, e.maxHealth)));
-          dl.rectFilled(Vec2(br.x + 3.f, tl.y), Vec2(br.x + 7.f, br.y), 0x99000000u, 2.f);
-          uint32_t hc = lerpColor(m.cval("player-esp-health-low"), m.cval("player-esp-health-high"), frac);
-          dl.rectFilled(Vec2(br.x + 3.f, br.y - h * frac), Vec2(br.x + 7.f, br.y), hc, 2.f);
-        }
-      }
+      if (m.bval("player-esp-health-bar") && m.bval("player-esp-features-health-bar")) healthBar(m, dl, e, tl, br);
 
       // skeleton: stick figure in the 2D hull
       if (m.bval("player-esp-skeleton")) {
-        Vec2 tl, br;
-        if (projBox(snap, b, tl, br)) {
-          float w = br.x - tl.x, h = br.y - tl.y;
-          Vec2 headC(tl.x + w * 0.5f, tl.y + h * 0.13f);
-          dl.circle(headC, h * 0.09f, col, 14, 1.2f);
-          Vec2 neck(tl.x + w * 0.5f, tl.y + h * 0.22f);
-          Vec2 hip(tl.x + w * 0.5f, tl.y + h * 0.52f);
-          dl.line(neck, hip, col, 1.2f);
-          Vec2 sh(neck.x, neck.y);
-          float swing = std::sin(nowMs() * 0.008f) * w * 0.12f;
-          dl.line(sh, Vec2(sh.x - w * 0.22f + swing, hip.y - h * 0.05f), col, 1.f);
-          dl.line(sh, Vec2(sh.x + w * 0.22f - swing, hip.y - h * 0.05f), col, 1.f);
-          dl.line(hip, Vec2(hip.x - w * 0.16f + swing, br.y), col, 1.f);
-          dl.line(hip, Vec2(hip.x + w * 0.16f - swing, br.y), col, 1.f);
-        }
+        float w = br.x - tl.x, h = br.y - tl.y;
+        Vec2 headC(tl.x + w * 0.5f, tl.y + h * 0.13f);
+        dl.circle(headC, h * 0.09f, col, 14, 1.2f);
+        Vec2 neck(tl.x + w * 0.5f, tl.y + h * 0.22f);
+        Vec2 hip(tl.x + w * 0.5f, tl.y + h * 0.52f);
+        dl.line(neck, hip, col, 1.2f);
+        // arms and legs swing only while they walk
+        const float swing = (e.pos - e.prevPos).length() > 0.02f ? std::sin(nowMs() * 0.008f) * w * 0.12f : 0.f;
+        dl.line(neck, Vec2(neck.x - w * 0.42f + swing, hip.y - h * 0.05f), col, 1.f);
+        dl.line(neck, Vec2(neck.x + w * 0.42f - swing, hip.y - h * 0.05f), col, 1.f);
+        dl.line(hip, Vec2(hip.x - w * 0.24f + swing, br.y), col, 1.f);
+        dl.line(hip, Vec2(hip.x + w * 0.24f - swing, br.y), col, 1.f);
       }
 
-      // name + health text on top of the box
-      {
-        Vec2 tl, br;
-        if (projBox(snap, b, tl, br)) {
-          std::string t = e.name;
-          if (m.bval("player-esp-show-armour")) t += " " + std::to_string((int)e.armor);
-          Vec2 ts = dl.textSize(t, 12.f);
-          dl.rectFilled(Vec2(tl.x - 2.f, tl.y - ts.y - 6.f), Vec2(tl.x + ts.x + 2.f, tl.y - 3.f), 0xAA111111u, 3.f);
-          dl.text(Vec2(tl.x, tl.y - ts.y - 5.f), t, col, 12.f);
-        }
+      // label on top of the box, the held item in a line of its own
+      std::string t = m.bval("player-esp-features-name-tag") ? e.name : "";
+      if (m.bval("player-esp-show-armour")) t += (t.empty() ? "Armor " : "  Armor ") + std::to_string((int)e.armor);
+      if (m.bval("player-esp-show-armour") && m.bval("player-esp-show-enchants")) t += armorEnchants(e.gear);
+      if (m.bval("player-esp-features-distance")) t += (t.empty() ? "" : "  ") + std::to_string((int)snap.self.pos.distTo(e.pos)) + "m";
+      const std::string item = m.bval("player-esp-show-held-item") ? handsText(e, m.bval("player-esp-show-enchants")) : "";
+      const bool barOnTop = m.bval("player-esp-health-bar") && m.enumVal("player-esp-health-position") == "Top";
+      float y = tl.y - (barOnTop ? 9.f : 0.f);
+      for (const std::string& line : { item, t }) {
+        if (line.empty()) continue;
+        Vec2 ts = dl.textSize(line, 12.f);
+        dl.rectFilled(Vec2(tl.x - 2.f, y - ts.y - 6.f), Vec2(tl.x + ts.x + 2.f, y - 3.f), 0xAA111111u, 3.f);
+        dl.text(Vec2(tl.x, y - ts.y - 5.f), line, col, 12.f);
+        y -= ts.y + 5.f;
       }
     }
   }
