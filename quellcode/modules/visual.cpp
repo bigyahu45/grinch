@@ -22,12 +22,9 @@ static const char* kClientVer = GRINCH_VERSION; // set by CMake
 
 // Players visible to visual modules: not dead, not bot-filtered, invisible honored.
 static bool entityShown(const GameSnapshot& s, const EntityInfo& e, bool invisiblesOk) {
-  (void)s;
   if (e.dead || e.kind != EntKind::Player) return false;
   if (e.invisible && !invisiblesOk) return false;
-  Module* ab = client().mm().byId("anti-bot");
-  if (ab && ab->enabled.load() && ab->bval("anti-bot-ignore-for-visuals") && isBotMarked(e.handle)) return false;
-  return true;
+  return isEnemyOf(s, e, true); // "Ignore for visuals" of Friends, Teams and Anti-Bot
 }
 static float chunkRange(float chunks) { return chunks <= 0.f ? 100000.f : chunks * 16.f; }
 
