@@ -15,11 +15,11 @@ using namespace grinch;
     grinch::Behavior::registerBehavior(id, [] { return std::unique_ptr<grinch::Behavior>(new cls()); })
 
 // Anchor blocks we placed (feet-cell coords), for "Only Own Anchors".
-inline std::set<uint64_t>& ownAnchors() { static std::set<uint64_t> s; return s; }
+inline std::map<uint64_t, Vec3>& ownAnchors() { static std::map<uint64_t, Vec3> s; return s; }
 inline uint64_t cellKey(const Vec3& c) {
   return ((uint64_t)(uint32_t)c.x << 40) ^ ((uint64_t)(uint32_t)c.y << 20) ^ (uint64_t)(uint32_t)c.z;
 }
-inline void markOwnAnchor(const Vec3& c) { ownAnchors().insert(cellKey(c)); }
+inline void markOwnAnchor(const Vec3& c) { ownAnchors()[cellKey(c)] = c; }
 inline bool isOwnAnchor(const Vec3& c) { return ownAnchors().count(cellKey(c)) > 0; }
 // An anchor we just detonated still reads as an anchor until the server's answer
 // arrives (a ping in internal, longer in the agent modes): clicking it again with
@@ -68,6 +68,8 @@ inline void trackManualAnchors(Game& g, const GameSnapshot& s) {
   // the game may have placed it before this tick sees the click: remember where it would go
   static Vec3 aimed;
   static bool haveAimed = false;
+  for (auto it = ownAnchors().begin(); it != ownAnchors().end();) // gone: the next anchor there may be someone else's
+    it = g.blockIndexAt(it->second + Vec3(.5f, .5f, .5f), {"respawn_anchor", "minecraft:respawn_anchor"}) == -1 ? ownAnchors().erase(it) : std::next(it);
   if (!client().mouseDown(1)) haveAimed = holdingLike(s.self, "respawn_anchor") && lookPlaceCell(g, s, aimed);
   if (clickAt && haveAimed && nowMs() - clickAt < 1500 && anchorState(g, aimed) == 1) markOwnAnchor(aimed);
   if (down && !wasDown) { // fresh right click with an anchor in hand
@@ -501,7 +503,7 @@ struct AutoAnchorB : Behavior {
       if (hotbarFind(s.self, blk) < 0 && !holdingLike(s.self, blk)) { phase_ = Charge; return; }
       if (!coverPlaceable(g, cover_, anchor_)) { phase_ = Charge; return; }
       if (!sw.swapTo(g, s.self, blk) && !holdingLike(s.self, blk)) return; // switch pending: retry
-      if (placeAt(g, cover_)) markOwnAnchor(cover_);
+      placeAt(g, cover_);
       sw.finish(g, s.self, m.bval("auto-anchor-swap-back"));
       phase_ = Charge; step_.reset();
       return;
@@ -807,7 +809,7 @@ struct AnchorPearlCatchB : Behavior {
       if (hotbarFind(s.self, blk) < 0 && !holdingLike(s.self, blk)) { phase_ = Charge; return; }
       if (!coverPlaceable(g, cover_, anchor_)) { phase_ = Charge; return; }
       if (!sw.swapTo(g, s.self, blk) && !holdingLike(s.self, blk)) return; // switch pending: retry
-      if (placeAt(g, cover_)) markOwnAnchor(cover_);
+      placeAt(g, cover_);
       sw.finish(g, s.self, m.bval("anchor-pearl-catch-swap-back"));
       phase_ = Charge; step_.reset();
       return;
