@@ -134,6 +134,12 @@ struct CameraInfo {
     out.y = (1.0f - (ny * 0.5f + 0.5f)) * (float)screenH;
     return true;
   }
+  // Which way on the screen a point lies from the center, also when it is behind the camera.
+  Vec2 towards(const Vec3& world) const {
+    Vec4 v = viewMatrix().mul(Vec4(world.x, world.y, world.z, 1.0f));
+    Vec2 dir = Vec2(v.x, -v.y).normalized();
+    return dir.length() > 0.5f ? dir : Vec2(0, 1);
+  }
   // Distance from the line through the crosshair (for FOV checks); result in degrees.
   float angleTo(const Vec3& world) const {
     Vec3 d = (world - eye).normalized();
@@ -149,6 +155,23 @@ inline void anglesTo(const Vec3& from, const Vec3& to, float& yawOut, float& pit
   float horiz = std::sqrt(d.x * d.x + d.z * d.z);
   yawOut = std::atan2(-d.x, d.z) * 57.29577951f;
   pitchOut = -std::atan2(d.y, horiz) * 57.29577951f;
+}
+
+// Where something at `rel` lies as seen from above with the view pointing up: x right, y down.
+inline Vec2 mapOffset(const Vec3& rel, float yawDeg) {
+  float y = yawDeg * 0.017453292f, s = std::sin(y), c = std::cos(y);
+  return Vec2(-rel.x * c - rel.z * s, rel.x * s - rel.z * c);
+}
+
+// One tick of a projectile as the game does it: thrown items slow down first, arrows move first.
+inline void projectileTick(Vec3& pos, Vec3& vel, float gravity, float drag, bool thrown) {
+  if (thrown) { vel.y -= gravity; vel = vel * drag; pos += vel; }
+  else { pos += vel; vel = vel * drag; vel.y -= gravity; }
+}
+// How strong a bow is after `ticks` of pulling, 0..1.
+inline float bowPower(float ticks) {
+  float f = ticks / 20.0f;
+  return std::min(1.0f, (f * f + f * 2.0f) / 3.0f);
 }
 
 inline float wrapDegrees(float a) {

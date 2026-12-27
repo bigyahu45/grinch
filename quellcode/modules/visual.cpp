@@ -9,6 +9,7 @@
 #include <cctype>
 #include <queue>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 namespace grinch::bh {
@@ -33,14 +34,73 @@ static float chunkRange(float chunks) { return chunks <= 0.f ? 100000.f : chunks
 
 // Color lerp in 0xAARRGGBB.
 static uint32_t lerpColor(uint32_t a, uint32_t b, float t) {
-  t = std::max(0.f, std::min(1.f, t));
-  uint32_t ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab_ = a & 0xFF, aa = (a >> 24) & 0xFF;
-  uint32_t br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF, ba = (b >> 24) & 0xFF;
-  uint32_t r = ar + (uint32_t)((br - ar) * t), g = ag + (uint32_t)((bg - ag) * t);
-  uint32_t bl = ab_ + (uint32_t)((bb - ab_) * t), al = aa + (uint32_t)((ba - aa) * t);
-  return (al << 24) | (r << 16) | (g << 8) | bl;
+  return theme::mix(a, b, std::max(0.f, std::min(1.f, t)));
 }
 static uint32_t withAlpha(uint32_t c, uint32_t alpha) { return (c & 0x00FFFFFFu) | (alpha << 24); }
+
+// What the ESP boxes have in common: these entities, nearest first, at most `limit` of them.
+template <class Want>
+static std::vector<const EntityInfo*> nearest(const GameSnapshot& s, float maxDist, int limit, Want want) {
+  std::vector<const EntityInfo*> out;
+  for (auto& e : s.entities)
+    if (want(e) && s.self.pos.distTo(effPos(s, e)) <= maxDist) out.push_back(&e);
+  std::sort(out.begin(), out.end(), [&](const EntityInfo* a, const EntityInfo* b) { return s.self.pos.distToSqr(a->pos) < s.self.pos.distToSqr(b->pos); });
+  if ((int)out.size() > limit) out.resize((size_t)std::max(0, limit));
+  return out;
+}
+// "minecraft:diamond_sword" -> "Diamond Sword"
+static std::string itemText(const std::string& id) {
+  const size_t c = id.find(':');
+  std::string out = c == std::string::npos ? id : id.substr(c + 1);
+  bool start = true;
+  for (char& ch : out) {
+    if (ch == '_') ch = ' ';
+    if (start) ch = (char)std::toupper((unsigned char)ch);
+    start = ch == ' ';
+  }
+  return out == "Air" ? "" : out;
+}
+static std::string level(const char* name, int n) { return n > 0 ? std::string(" ") + name + " " + std::to_string(n) : ""; }
+static std::string weaponEnchants(const GearInfo& g) {
+  return level("Sharp", g.sharpness) + level("Power", g.power) + level("Density", g.density) + level("Breach", g.breach);
+}
+static std::string armorEnchants(const GearInfo& g) { // levels of all pieces together
+  return level("Prot", g.protection) + level("Blast", g.blastProt) + level("Fire", g.fireProt) + level("Proj", g.projProt);
+}
+static std::string handsText(const EntityInfo& e, bool enchants) {
+  std::string t = itemText(e.mainHand);
+  if (enchants && !t.empty()) t += weaponEnchants(e.gear);
+  const std::string off = itemText(e.offHand);
+  if (!off.empty()) t += (t.empty() ? "" : " + ") + off;
+  return t;
+}
+static void drawHeart(DrawList& dl, Vec2 at, float s, uint32_t c) { // the font has no heart
+  dl.circleFilled(at + Vec2(s * 0.27f, s * 0.36f), s * 0.25f, c, 0, 12);
+  dl.circleFilled(at + Vec2(s * 0.73f, s * 0.36f), s * 0.25f, c, 0, 12);
+  dl.triangleFilled(at + Vec2(s * 0.05f, s * 0.48f), at + Vec2(s * 0.95f, s * 0.48f), at + Vec2(s * 0.5f, s * 0.95f), c);
+}
+
+// The faces of a box that point at the camera.
+static void fillBox(const GameSnapshot& snap, const Box3& box, DrawList& dl, uint32_t color) {
+  Vec2 projected[8];
+  bool visible[8];
+  auto camera = snap.camera();
+  for (int i = 0; i < 8; ++i) {
+    Vec3 p(i & 1 ? box.mx.x : box.mn.x, i & 2 ? box.mx.y : box.mn.y, i & 4 ? box.mx.z : box.mn.z);
+    visible[i] = camera.worldToScreen(p, projected[i]) && std::abs(projected[i].x) < 100000 && std::abs(projected[i].y) < 100000;
+  }
+  auto face = [&](int a, int b, int c, int d) {
+    if (!visible[a] || !visible[b] || !visible[c] || !visible[d]) return;
+    dl.triangleFilled(projected[a], projected[b], projected[c], color);
+    dl.triangleFilled(projected[a], projected[c], projected[d], color);
+  };
+  if (camera.eye.x < box.mn.x) face(0, 2, 6, 4);
+  if (camera.eye.x > box.mx.x) face(1, 5, 7, 3);
+  if (camera.eye.y < box.mn.y) face(0, 4, 5, 1);
+  if (camera.eye.y > box.mx.y) face(2, 3, 7, 6);
+  if (camera.eye.z < box.mn.z) face(0, 1, 3, 2);
+  if (camera.eye.z > box.mx.z) face(4, 6, 7, 5);
+}
 
 // ================================================================ HUD
 namespace {
@@ -600,27 +660,6 @@ struct BlockEspB : Behavior {
     sections_.clear();
     cells_.clear();
     nextScan_ = now + 700;
-  }
-
-  static void fillBox(const GameSnapshot& snap, const Box3& box, DrawList& dl, uint32_t color) {
-    Vec2 projected[8];
-    bool visible[8];
-    auto camera = snap.camera();
-    for (int i = 0; i < 8; ++i) {
-      Vec3 p(i & 1 ? box.mx.x : box.mn.x, i & 2 ? box.mx.y : box.mn.y, i & 4 ? box.mx.z : box.mn.z);
-      visible[i] = camera.worldToScreen(p, projected[i]) && std::abs(projected[i].x) < 100000 && std::abs(projected[i].y) < 100000;
-    }
-    auto face = [&](int a, int b, int c, int d) {
-      if (!visible[a] || !visible[b] || !visible[c] || !visible[d]) return;
-      dl.triangleFilled(projected[a], projected[b], projected[c], color);
-      dl.triangleFilled(projected[a], projected[c], projected[d], color);
-    };
-    if (camera.eye.x < box.mn.x) face(0, 2, 6, 4);
-    if (camera.eye.x > box.mx.x) face(1, 5, 7, 3);
-    if (camera.eye.y < box.mn.y) face(0, 4, 5, 1);
-    if (camera.eye.y > box.mx.y) face(2, 3, 7, 6);
-    if (camera.eye.z < box.mn.z) face(0, 1, 3, 2);
-    if (camera.eye.z > box.mx.z) face(4, 6, 7, 5);
   }
 
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {

@@ -31,6 +31,7 @@ int main() {
   client().init(&game);
   DrawList dl;
   dl.line = [](Vec2, Vec2, uint32_t c, float) { see(c); };
+  dl.triangleFilled = [](Vec2, Vec2, Vec2, uint32_t c) { see(c); };
   dl.rectFilled = [](Vec2, Vec2, uint32_t c, float) { see(c); };
   dl.rectOutline = [](Vec2, Vec2, uint32_t c, float, float) { see(c); };
   dl.circle = [](Vec2, float, uint32_t c, int, float) { see(c); };
