@@ -730,7 +730,12 @@ struct HitFlickB : Behavior {
       flicked_ = false;
     }
   }
-  void onDisable(Module& m) override { flicked_ = false; lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override { // mid-flick: turn back now
+    const PlayerInfo& p = client().snap().self;
+    if (flicked_) rot::snap(p.yaw - flick_, p.pitch);
+    flicked_ = false;
+  }
 };
 REGISTER_BEHAVIOR(HitFlickB, "hit-flick");
 } // namespace
