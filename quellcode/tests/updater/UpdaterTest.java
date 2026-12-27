@@ -71,7 +71,7 @@ public final class UpdaterTest {
 
             manifest(v, mc, name, sha);
             rejected(old, "", "missing token");
-            manifest(v, mc, name, "00" + sha.substring(2));
+            manifest(v, mc, name, (sha.startsWith("00") ? "11" : "00") + sha.substring(2));
             rejected(old, "secret", "wrong checksum");
             manifest(v, mc, "../" + name, sha);
             rejected(old, "secret", "path traversal");

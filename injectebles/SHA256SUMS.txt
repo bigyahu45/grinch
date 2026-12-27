@@ -1,0 +1,2 @@
+00ec27f7fc871f892f4ec51940d7d91be9258747e6cbd10ed03818fa2742394f  grinch-0.19-windows.exe
+e2b31a4b8607a8a069e6f55df84df46811be3308c3a4b12728bffc2dc2d72bfa  grinch-0.20-windows.exe

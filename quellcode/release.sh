@@ -2,6 +2,7 @@
 set -euo pipefail
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 jars="$src/../jars"
+inject="$src/../injectebles"
 version="$(sed -n 's/^set(GRINCH_VERSION "\(.*\)")$/\1/p' "$src/CMakeLists.txt")"
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "GRINCH_VERSION fehlt in CMakeLists.txt" >&2; exit 1; }
 work="$(mktemp -d)"
@@ -42,7 +43,9 @@ for variant in release debug; do
   cp "$work/$variant/grinch-fabric-1.21.11.jar" "$jars/$file"
   manifest+="$variant.file=$file"$'\n'"$variant.sha256=$(sha256sum "$jars/$file" | cut -d' ' -f1)"$'\n'
 done
-cp "$work/exe/Grinch.exe" "$jars/grinch-$version-windows.exe"
+mkdir -p "$inject"
+cp "$work/exe/Grinch.exe" "$inject/grinch-$version-windows.exe"
 printf '%s' "$manifest" > "$jars/latest.properties"
-(cd "$jars" && sha256sum grinch-*.jar grinch-*.exe > SHA256SUMS.txt)
+(cd "$jars" && sha256sum grinch-*.jar > SHA256SUMS.txt)
+(cd "$inject" && sha256sum grinch-*.exe > SHA256SUMS.txt)
 echo "Fertig. Zum Veroeffentlichen: git add -A && git commit -m \"$version\" && git push"

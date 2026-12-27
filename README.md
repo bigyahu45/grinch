@@ -5,14 +5,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.19-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.19-windows.exe` – lädt Grinch unter Windows in ein laufendes Minecraft
-  - `grinch-0.19-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.20-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.20-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
+- `injectebles/` – die EXE für Windows
+  - `grinch-0.20-windows.exe` – lädt Grinch in ein laufendes Minecraft
 
-**Neueste Version: 0.19**
+**Neueste Version: 0.20**
 
-Diagnose: Die Mod schreibt `[Grinch 0.19] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.20] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -61,10 +62,20 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Auto-Update unter Windows: Die JAR ist gesperrt, solange das Spiel läuft, und wird deshalb nach dem Beenden getauscht.
 - Getestet mit Windows-Java unter Wine, nicht auf einem echten Windows.
 
+0.20: Grinch.exe hat ein richtiges Fenster statt eines Textfensters.
+- Zeigt alle laufenden Minecraft-Fenster, lädt Grinch per Knopf und meldet, ob es geklappt hat.
+- Die EXE liegt jetzt im Ordner `injectebles/`.
+- Falsche Zeichen statt Umlauten sind damit weg. Die Option `--no-pause` gibt es nicht mehr.
+- An der Mod selbst hat sich nichts geändert.
+- Getestet unter Wine, nicht auf einem echten Windows.
+
 ## Grinch.exe
+![Fenster](bilder/exe.png)
+
 1. Minecraft 1.21.11 mit Fabric starten (ohne Grinch im Ordner `mods`).
-2. EXE starten, sie findet das Spiel selbst oder wartet darauf.
-3. In einer Welt Rechte Shift drücken.
+2. EXE aus `injectebles/` starten. Das Spiel erscheint dort von selbst.
+3. „Grinch laden“ drücken.
+4. In einer Welt Rechte Shift drücken.
 
 Die EXE aktualisiert sich nicht selbst.
 
