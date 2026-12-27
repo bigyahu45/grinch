@@ -139,6 +139,21 @@ inline bool handForExplode(Game& g, const GameSnapshot& s, const void* owner) {
 // Right-click a block cell center on its top face (anchor charge / detonate / cart steps).
 inline void useOnTop(Game& g, const Vec3& c) { g.useItemOn(Vec3(c.x + .5f, c.y + 1.f, c.z + .5f), c, 1); }
 
+// Somebody else's pearl? One that first showed up at our own eye is ours.
+inline bool enemyPearl(const GameSnapshot& s, const EntityInfo& e) {
+  static std::map<uint64_t, bool> own;
+  if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) return false;
+  auto it = own.find(e.handle);
+  if (it == own.end()) {
+    float mine = s.self.eye.distTo(e.pos), theirs = 1e9f;
+    for (auto& p : s.entities)
+      if (p.kind == EntKind::Player) theirs = std::min(theirs, Vec3(p.pos.x, p.pos.y + p.size.y * .9f, p.pos.z).distTo(e.pos));
+    if (own.size() > 64) own.clear();
+    it = own.emplace(e.handle, e.ageTicks < 5 && mine < 5.f && mine < theirs).first;
+  }
+  return !it->second;
+}
+
 // Swap helper: switch to a hotbar item through the shared inventory manager, so
 // modules take turns on the hotbar instead of fighting over it (the reference's
 // InvManager discipline: one real switch per window, original slot restored by
@@ -737,7 +752,7 @@ struct AnchorPearlCatchB : Behavior {
       if (!p || p->dead) {
         p = nullptr;
         for (auto& e : s.entities) {
-          if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+          if (!enemyPearl(s, e)) continue;
           if (distTo(s, e) > m.fval("anchor-pearl-catch-scan-range")) continue;
           pearl_ = e.handle; p = &e; break;
         }
@@ -818,6 +833,9 @@ struct AnchorPearlCatchB : Behavior {
       { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; pearl_ = 0; return; } }
       float self = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastSelf(s));
       if (m.bval("anchor-pearl-catch-anti-suicide") && self >= s.self.health) return;
+      if (m.bval("anchor-pearl-catch-damage-tick")) // whoever landed there cannot be hurt yet
+        for (auto& e : s.entities)
+          if (e.kind == EntKind::Player && !e.dead && e.hurtTime > 0 && isEnemyOf(s, e, false) && e.pos.distTo(landing_) < 3.f) return;
       if (!handForExplode(g, s, this)) return; // Swap Back off leaves the glowstone in hand
       useOnTop(g, anchor_);
       markExploded(anchor_);
@@ -1453,7 +1471,7 @@ struct CartPearlCatchB : Behavior {
     if (!s.inGame || client().gameplayPaused()) return;
     if (phase_ == Idle) {
       for (auto& e : s.entities) {
-        if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+        if (!enemyPearl(s, e) || distTo(s, e) > m.fval("cart-pearl-catch-scan-range")) continue;
         Vec3 v = e.pos - e.prevPos;
         bool hit = false;
         Vec3 land = simulateLanding(e.pos, v, 0.03f, 0.f, 120, &hit);
