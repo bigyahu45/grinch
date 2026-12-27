@@ -2442,12 +2442,9 @@ void InternalGame::finishDestroy() {
   JNIEnv* e = jvm::env;
   jobject gm = mc::gameMode();
   if (!gm || !F::getBool(gm, F::F_Gm_isDestroying)) return;
-  jobject pos = e->GetObjectField(gm, F::F_Gm_destroyBlockPos);
-  if (e->ExceptionCheck()) e->ExceptionClear();
-  if (!pos) return;
-  e->CallBooleanMethod(gm, F::M_Gm_destroyBlock, pos);
-  if (e->ExceptionCheck()) e->ExceptionClear();
-  e->DeleteLocalRef(pos);
+  // The game's next tick finishes it and tells the server. Removing the block ourselves left
+  // it standing there: it came back or was a ghost.
+  e->SetFloatField(gm, F::F_Gm_destroyProgress, 1.f);
 }
 
 static std::mutex g_qMtx;
