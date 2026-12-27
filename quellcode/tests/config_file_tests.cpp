@@ -48,20 +48,6 @@ int main() {
   client().menuKey = 344;
   client().loadConfig("default");
   CHECK(client().menuKey == 265);
-  // switching profiles: a hotkey the new one does not have goes away, nonsense values are left out
-  Module* totem = client().mm().byId("auto-totem");
-  if (!totem) { register_builtin_modules(client().mm()); totem = client().mm().byId("auto-totem"); }
-  CHECK(totem);
-  totem->bindKey = 0;
-  client().saveConfig("nokey");
-  totem->bindKey = 71;
-  client().loadConfig("nokey");
-  CHECK(totem->bindKey == 0);
-  Setting* delay = totem->find("auto-totem-delay");
-  delay->f = 1e9f;
-  client().saveConfig("nokey");
-  client().loadConfig("nokey");
-  CHECK(delay->f == delay->max);
 
   // walking towards a yaw: looking south (0), west (90) is to the right
   Keys k; GameSnapshot snap; snap.self.yaw = 0;
@@ -81,8 +67,22 @@ int main() {
   client().aliases.clear();
   CHECK(client().masked("Bob: hi") == "Bob: hi");
 
-  // ---- profiles: any name that is typed can be read again
   client().init(&k);
+  // switching profiles: a hotkey the new one does not have goes away, nonsense values are left out
+  Module* totem = client().mm().byId("auto-totem");
+  CHECK(totem);
+  totem->bindKey = 0;
+  client().saveConfig("nokey");
+  totem->bindKey = 71;
+  client().loadConfig("nokey");
+  CHECK(totem->bindKey == 0);
+  Setting* delay = totem->find("auto-totem-delay");
+  delay->f = 1e9f;
+  client().saveConfig("nokey");
+  client().loadConfig("nokey");
+  CHECK(delay->f == delay->max);
+
+  // ---- profiles: any name that is typed can be read again
   Client& c = client();
   Module* aim = c.mm().byId("aim-assist");
   Setting* speed = aim->find("aim-assist-speed");
