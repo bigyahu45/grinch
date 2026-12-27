@@ -1158,8 +1158,7 @@ struct SilentAimB : Behavior {
     const EntityInfo* best = nullptr;
     float bestOff = 1e9f;
     for (auto& e : s.entities) {
-      if (e.dead || !isEnemyOf(s, e, false)) continue;
-      if (playersOnly && e.kind != EntKind::Player) continue;
+      if (e.kind == EntKind::Player ? !isEnemyOf(s, e, false) : e.dead || playersOnly || !targetMatch(e, "")) continue;
       if (eyeToBox(s, e) > reachLimit()) continue;
       Vec3 p = anatomyAim(s, e, bands, use, 7);
       float yaw, pitch;
