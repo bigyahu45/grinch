@@ -1249,6 +1249,32 @@ struct BedPlatesB : Behavior {
   std::vector<Vec3> beds_;
   Vec3 origin_{1e9f, 1e9f, 1e9f};
   int cursor_ = 0, total_ = 0;
+  std::unordered_map<uint64_t, std::string> cover_; // per bed: the blocks around it, most first
+  uint64_t nextCover_ = 0;
+  static uint64_t cellKey(const Vec3& c) { return ((uint64_t)(uint32_t)(int)c.x << 34) ^ ((uint64_t)((uint32_t)(int)c.z & 0x3FFFFFF) << 8) ^ (uint64_t)((int)c.y & 0xFF); }
+
+  // The shell around both halves. The other half is found next to this one.
+  std::string cover(Game& g, const Vec3& cell) {
+    std::vector<Vec3> halves{cell};
+    for (const Vec3& b : beds_) if (std::fabs((b - cell).length() - 1.f) < 0.1f && b.y == cell.y) halves.push_back(b);
+    if (halves.size() > 1 && (halves[1].x < cell.x || halves[1].z < cell.z)) return ""; // the other half says it
+    std::vector<std::pair<std::string, int>> found;
+    std::vector<Vec3> seen = halves;
+    for (const Vec3& h : halves)
+      for (const Vec3& o : {Vec3(1,0,0), Vec3(-1,0,0), Vec3(0,0,1), Vec3(0,0,-1), Vec3(0,1,0)}) {
+        const Vec3 at = h + o;
+        if (std::any_of(seen.begin(), seen.end(), [&](const Vec3& s) { return (s - at).length() < 0.1f; })) continue;
+        seen.push_back(at);
+        const std::string n = itemText(g.blockNameAt(at + Vec3(0.5f, 0.5f, 0.5f)));
+        if (n.empty()) continue;
+        auto it = std::find_if(found.begin(), found.end(), [&](auto& f) { return f.first == n; });
+        if (it == found.end()) found.push_back({n, 1}); else it->second++;
+      }
+    std::stable_sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.second > b.second; });
+    std::string out;
+    for (auto& f : found) out += (out.empty() ? "" : ", ") + f.first;
+    return out.empty() ? "Open" : out;
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { beds_.clear(); return; }
     if (!snap.inGame) return;
@@ -1263,9 +1289,18 @@ struct BedPlatesB : Behavior {
       int yy = c / (side * side), rem = c % (side * side);
       int zz = rem / side, xx = rem % side;
       Vec3 cell(origin.x + xx - range, origin.y + yy - range, origin.z + zz - range);
-      if (game.blockIndexAt(Vec3(cell.x + 0.5f, cell.y + 0.5f, cell.z + 0.5f), kBedBlocks) >= 0)
+      if (game.blockIndexAt(Vec3(cell.x + 0.5f, cell.y + 0.5f, cell.z + 0.5f), kBedBlocks) >= 0 &&
+          std::none_of(beds_.begin(), beds_.end(), [&](const Vec3& b) { return b.distToSqr(cell) < 0.1f; }))
         beds_.push_back(cell);
       if (beds_.size() > 256) break;
+    }
+    if (nowMs() >= nextCover_) {
+      nextCover_ = nowMs() + 500;
+      cover_.clear();
+      // broken beds go, new ones are found by looking again
+      beds_.erase(std::remove_if(beds_.begin(), beds_.end(), [&](const Vec3& b) { return game.blockIndexAt(b + Vec3(0.5f, 0.5f, 0.5f), kBedBlocks) < 0; }), beds_.end());
+      if (cursor_ >= total_) cursor_ = 0;
+      for (const Vec3& b : beds_) cover_[cellKey(b)] = cover(game, b);
     }
   }
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
@@ -1282,6 +1317,12 @@ struct BedPlatesB : Behavior {
       Vec2 ftl, fbr;
       if (projBox(snap, floor, ftl, fbr))
         dl.rectFilled(ftl, fbr, withAlpha(theme::accent(), 0x26), 3.f);
+      auto it = cover_.find(cellKey(cell));
+      Vec2 at;
+      if (it == cover_.end() || it->second.empty() || !w2s(snap, cell + Vec3(0.5f, 1.4f, 0.5f), at)) continue;
+      const Vec2 ts = dl.textSize(it->second, 13.f);
+      dl.rectFilled(Vec2(at.x - ts.x * 0.5f - 4.f, at.y - ts.y - 2.f), Vec2(at.x + ts.x * 0.5f + 4.f, at.y + 2.f), 0xAA111111u, 0.f);
+      dl.text(Vec2(at.x - ts.x * 0.5f, at.y - ts.y), it->second, theme::TEXT, 13.f);
     }
   }
 };
