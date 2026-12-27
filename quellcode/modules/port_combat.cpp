@@ -46,6 +46,40 @@ struct Swapper {
   void finish(Game& g, const PlayerInfo& p, bool swapBack) { swapBack ? back(g, p) : keep(); }
 };
 
+// An item taken into the hand, from the hotbar or out of the inventory, until back() returns it.
+struct Borrowed {
+  bool out = false;
+  int invSlot = -1, invHot = -1; // inventory SWAP pair (-1 = a hotbar hold)
+  bool take(Game& g, const GameSnapshot& s, const char* frag, bool fromInventory) {
+    int slot = hotbarFind(s.self, frag);
+    if (slot >= 0) {
+      // short until the switch lands: a module turned off in between leaves no hold behind
+      if (!invq::hold(g, s.self, slot, 600, this)) return false;
+      invq::hold(g, s.self, slot, 3600000, this);
+      invSlot = invHot = -1;
+      return out = true;
+    }
+    int inv = fromInventory && !s.onScreen ? invFind(s.self, frag) : -1; // another screen has other slot numbers
+    if (inv < 0) return false;
+    invSlot = inv; invHot = s.self.hotbarIndex;
+    swapToHotbar(g, inv, invHot);
+    return out = true;
+  }
+  bool back(Game& g, const GameSnapshot& s) { // false = not now, a screen is open
+    if (!out) return true;
+    if (invSlot >= 0 && s.onScreen) return false;
+    if (invSlot >= 0) g.clickSlot(invSlot, invHot, "SWAP");
+    else invq::release(g, s.self);
+    out = false;
+    return true;
+  }
+  // the player moved to another slot: return the item, not the slot
+  void leave(Game& g, const GameSnapshot& s) {
+    if (out && invSlot < 0) { invq::keep(); out = false; }
+    else back(g, s);
+  }
+};
+
 // Distance from our eye to the nearest point of an entity's hitbox (the reference's
 // eye-to-hitbox reach check, stricter than center distance).
 inline float eyeToBox(const GameSnapshot& s, const EntityInfo& e) {
@@ -701,7 +735,12 @@ struct HitFlickB : Behavior {
       flicked_ = false;
     }
   }
-  void onDisable(Module& m) override { flicked_ = false; lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override { // mid-flick: turn back now
+    const PlayerInfo& p = client().snap().self;
+    if (flicked_) rot::snap(p.yaw - flick_, p.pitch);
+    flicked_ = false;
+  }
 };
 REGISTER_BEHAVIOR(HitFlickB, "hit-flick");
 } // namespace
@@ -805,57 +844,42 @@ REGISTER_BEHAVIOR(HitboxesB, "hitboxes");
 // ==================================================================== Instant Crossbow
 namespace {
 struct InstantCrossbowB : Behavior {
-  bool done_ = false;          // swapped out
-  bool wasUsing_ = false;      // crossbow charge was held last tick
-  bool fired_ = false;         // release seen, restore scheduled
-  uint64_t backAt_ = 0;
-  int prevSlot_ = -1;          // hotbar restore
-  int invSlot_ = -1, invHot_ = -1; // inventory SWAP pair
+  Borrowed bow_;
+  bool seen_ = false;          // the crossbow has been in hand
+  uint64_t pressAt_ = 0;       // right click that may be the shot
+  bool charging_ = false;      // that click drew the crossbow instead
+  uint64_t backAt_ = 0;        // shot seen, restore scheduled
 
-  void onEnable(Module& m) override { reset(); (void)m; }
-  void onDisable(Module& m) override { reset(); (void)m; }
-  void reset() { done_ = false; wasUsing_ = false; fired_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; backAt_ = 0; }
-
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
+  void onEnable(Module&) override { bow_ = {}; reset(); }
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) bow_.back(*g, client().snap());
+    reset();
+  }
+  void reset() { seen_ = charging_ = false; pressAt_ = backAt_ = 0; }
+  void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
+    if (!m.enabled.load() || button != 1 || !down || s.onScreen || !seen_ || backAt_) return;
+    pressAt_ = nowMs();
+    charging_ = false;
+  }
+  // frame pass: drawing with a quick tap is over before the next 20 Hz tick
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load() || !s.inGame || client().gameplayPaused()) return;
-
-    if (!done_) {
-      // one-shot: silently swap the crossbow in the moment the module arms.
-      int slot = hotbarFind(s.self, "crossbow");
-      if (slot >= 0) {
-        prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-        invq::hold(g, s.self, slot, 3600000, this); // held until the shot restores it
-        done_ = true;
-      } else if (m.bval("instant-crossbow-from-inventory")) {
-        int inv = invFind(s.self, "crossbow");
-        if (inv >= 0) {
-          invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-          swapToHotbar(g, inv, s.self.hotbarIndex);
-          done_ = true;
-        }
-      }
+    if (!bow_.out) {
+      bow_.take(g, s, "crossbow", m.bval("instant-crossbow-from-inventory"));
       return;
     }
-
-    if (fired_) { // restore the pre-module slot shortly after the shot
-      if (nowMs() >= backAt_) {
-        if (prevSlot_ >= 0) invq::release(g, s.self);
-        else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-        reset();
-        client().setModuleEnabled(&m, false); // one-shot: the next bind press arms it again
-      }
+    if (backAt_) { // restore the pre-module slot shortly after the shot
+      if (nowMs() < backAt_ || !bow_.back(g, s)) return;
+      client().setModuleEnabled(&m, false); // one-shot: the next bind press arms it again
       return;
     }
-
-    // watched the charge: using -> not using means the crossbow fired.
     if (holdingLike(s.self, "crossbow")) {
-      if (wasUsing_ && !s.self.usingItem) { fired_ = true; backAt_ = nowMs() + 100; }
-      wasUsing_ = s.self.usingItem;
-    } else if (wasUsing_) { // the user moved it away before firing: restore now
-      wasUsing_ = false;
-      if (prevSlot_ >= 0) invq::release(g, s.self);
-      else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-      reset();
+      seen_ = true;
+      // a loaded crossbow shoots at once, an empty one starts drawing (and is in use)
+      if (s.self.usingItem) charging_ = true;
+      if (pressAt_ && !charging_ && nowMs() - pressAt_ >= 100) backAt_ = nowMs();
+    } else if (seen_ && !s.onScreen) { // you switched away yourself: your slot stays
+      bow_.leave(g, s);
       client().setModuleEnabled(&m, false);
     }
   }
@@ -866,9 +890,7 @@ REGISTER_BEHAVIOR(InstantCrossbowB, "instant-crossbow");
 // ==================================================================== Instant Shield
 namespace {
 struct InstantShieldB : Behavior {
-  bool out_ = false;
-  int prevSlot_ = -1;              // hotbar restore
-  int invSlot_ = -1, invHot_ = -1;  // inventory SWAP pair
+  Borrowed shield_;
   KeyEdge key_;
 
   // frame() rather than tick(): a 20 Hz poll misses fast key taps.
@@ -877,30 +899,13 @@ struct InstantShieldB : Behavior {
     int bind = m.kval("instant-shield-swap-key");
     if (!bind || !key_.pressed(bind)) return;
 
-    if (!out_) {
-      int slot = hotbarFind(s.self, "shield");
-      if (slot >= 0) {
-        prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-        invq::hold(g, s.self, slot, 3600000, this); // held until the key swaps back
-        out_ = true;
-      } else if (m.bval("instant-shield-from-inventory")) {
-        int inv = invFind(s.self, "shield");
-        if (inv >= 0) {
-          invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-          swapToHotbar(g, inv, s.self.hotbarIndex);
-          out_ = true;
-        }
-      }
-    } else { // swap back exactly the way we came
-      if (prevSlot_ >= 0) invq::release(g, s.self);
-      else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-      prevSlot_ = -1; invSlot_ = -1; invHot_ = -1;
-      out_ = false;
-    }
+    if (!shield_.out) shield_.take(g, s, "shield", m.bval("instant-shield-from-inventory"));
+    else shield_.back(g, s);
   }
-  void onDisable(Module& m) override {
-    prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; out_ = false; key_.prev = false;
-    (void)m;
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) shield_.back(*g, client().snap());
+    shield_ = {};
+    key_.prev = false;
   }
 };
 REGISTER_BEHAVIOR(InstantShieldB, "instant-shield");
@@ -938,7 +943,12 @@ struct KeepSprintB : Behavior {
       }
     }
   }
-  void onDisable(Module& m) override { waiting_ = false; lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override { // W is let go right now: give it back
+    Game* g = client().game();
+    if (waiting_ && g && client().keyDown(keys::K_W)) { g->setKey(keys::K_W, true); g->setSprint(true); }
+    waiting_ = false;
+  }
 };
 REGISTER_BEHAVIOR(KeepSprintB, "keep-sprint");
 } // namespace
@@ -971,7 +981,7 @@ struct KillAuraB : Behavior {
     // sticky targeting: keep the current one until it dies, stops being an
     // enemy, or slips out of reach (+0.5 hysteresis) — no crosshair flip-flop.
     const EntityInfo* t = byHandle(s, target_);
-    if (t && (t->dead || !isEnemyOf(s, *t, false) || eyeToBox(s, *t) > reach + 0.5f)) t = nullptr;
+    if (t && (t->dead || (t->kind == EntKind::Player && !isEnemyOf(s, *t, false)) || eyeToBox(s, *t) > reach + 0.5f)) t = nullptr;
     // Sticky Targeting off: pick fresh every tick (the reaction delay only
     // restarts when the pick actually changes)
     uint64_t prevTarget = target_;
@@ -984,7 +994,7 @@ struct KillAuraB : Behavior {
       // (the reference TargetManager), else our own pick
       const EntityInfo* p = tgt::primary(s);
       if (p && (!playersOnly || p->kind == EntKind::Player) && eyeToBox(s, *p) <= reach &&
-          (fov >= 360.f || s.camera().angleTo(p->pos) <= fov * 0.5f)) t = p;
+          (fov >= 360.f || viewAngle(s, *p) <= fov * 0.5f)) t = p;
       else t = bestTarget(s, playersOnly ? "Players" : "", reach + 2.f, fov >= 360.f ? 360.f : fov * 0.5f, true, 0); // fov = whole cone
       if (t && eyeToBox(s, *t) > reach) t = nullptr; // bestTarget measures to the feet, reach is to the box
       target_ = t ? t->handle : 0;
@@ -1068,34 +1078,20 @@ REGISTER_BEHAVIOR(KillAuraB, "kill-aura");
 
 // ==================================================================== No Miss Delay
 namespace {
+// A swing at air empties the attack charge, here and on the server, so the next hit is weak.
+// Only not making that swing keeps the charge: the click never reaches the game.
 struct NoMissDelayB : Behavior {
-  uint64_t vanillaUntil_ = 0;
   void onMouseButton(Module& m, int button, bool down, const GameSnapshot& s) override {
-    if (!m.enabled.load() || !down || button != 0 || !s.inGame) return;
+    if (!m.enabled.load() || !down || button != 0 || !s.inGame || s.onScreen) return;
     Game* g = client().game();
-    if (!g) return;
-    if (g->crosshairEntity() != 0) return; // the click hit: no miss penalty applies
-    // humanize: sometimes let vanilla keep the miss cooldown.
-    if (rng().next01() * 100.f < m.fval("no-miss-delay-humanize")) vanillaUntil_ = nowMs() + 600;
-  }
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
-    // attack speed 16 = the 1.9 miss-swing recovery no longer gates the next hit
-    // (the closest native expression of the reference's cooldown-reset skip).
-    Module* o = client().mm().byId("options");
-    bool noHitDelay = o && o->enabled.load() && o->bval("options-no-hit-delay");
-    if (m.bval("no-miss-delay-in-combat-only")) {
-      bool inCombat = bestTarget(s, "Players", m.fval("no-miss-delay-range"), 180.f, false) != nullptr;
-      if (!inCombat) { g.setAttackSpeed(4.f); return; } // out of combat: fully vanilla
-    }
-    bool vanilla = nowMs() < vanillaUntil_ && !noHitDelay; // options' own setting dominates
-    g.setAttackSpeed(vanilla ? 4.f : 16.f);
-  }
-  void onDisable(Module& m) override {
-    if (Game* g = client().game()) g->setAttackSpeed(4.f);
-    vanillaUntil_ = 0;
-    (void)m;
+    if (!g || g->crosshairEntity() != 0) return; // the click hits
+    const std::string& h = s.self.heldName; // a spear's click is its jab, that one stays
+    if (!contains(h, "sword") && !contains(h, "_axe") && !contains(h, "mace") && !contains(h, "trident")) return;
+    Vec3 hit, end = s.self.eye + mcLookDir(s.self.yaw, s.self.pitch) * 5.f;
+    if (firstSolidOnSegment(*g, s.self.eye, end, hit)) return; // mining
+    if (rng().next01() * 100.f < m.fval("no-miss-delay-humanize")) return; // this one stays vanilla
+    if (m.bval("no-miss-delay-in-combat-only") && !bestTarget(s, "Players", m.fval("no-miss-delay-range"), 180.f, false)) return;
+    client().swallowClick();
   }
 };
 REGISTER_BEHAVIOR(NoMissDelayB, "no-miss-delay");
@@ -1104,12 +1100,8 @@ REGISTER_BEHAVIOR(NoMissDelayB, "no-miss-delay");
 // ==================================================================== Predict Double Hand
 namespace {
 struct PredictDoubleHandB : Behavior {
-  bool out_ = false;              // totem currently mainhanded
-  int prevSlot_ = -1;             // hotbar restore
-  int invSlot_ = -1, invHot_ = -1; // inventory SWAP pair
+  Borrowed totem_;                // totem currently mainhanded
   uint64_t restoreAt_ = 0;
-
-  void onEnable(Module& m) override { out_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; restoreAt_ = 0; (void)m; }
 
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
@@ -1131,35 +1123,17 @@ struct PredictDoubleHandB : Behavior {
 
     if (threat) {
       restoreAt_ = 0; // a fresh threat cancels any pending restore
-      if (!out_) {
-        int slot = hotbarFind(s.self, "totem");
-        if (slot >= 0) {
-          prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-          invq::hold(g, s.self, slot, 3600000, this); // held until the threat clears
-          out_ = true;
-        } else {
-          int inv = invFind(s.self, "totem");
-          if (inv >= 0) {
-            invSlot_ = inv; invHot_ = s.self.hotbarIndex;
-            swapToHotbar(g, inv, s.self.hotbarIndex);
-            out_ = true;
-          }
-        }
-      }
-    } else if (out_) {
+      if (!totem_.out) totem_.take(g, s, "totem", true); // held until the threat clears
+    } else if (totem_.out) {
       // threat clear: swap back after the randomized re-swap delay.
       if (!restoreAt_) restoreAt_ = nowMs() + rangeMs(m, "predict-double-hand-re-swap-delay");
-      else if (nowMs() >= restoreAt_) {
-        if (prevSlot_ >= 0) invq::release(g, s.self);
-        else if (invSlot_ >= 0) g.clickSlot(invSlot_, invHot_, "SWAP");
-        prevSlot_ = -1; invSlot_ = -1; invHot_ = -1;
-        out_ = false; restoreAt_ = 0;
-      }
+      else if (nowMs() >= restoreAt_ && totem_.back(g, s)) restoreAt_ = 0;
     }
   }
-  void onDisable(Module& m) override {
-    out_ = false; prevSlot_ = -1; invSlot_ = -1; invHot_ = -1; restoreAt_ = 0;
-    (void)m;
+  void onDisable(Module&) override {
+    if (Game* g = client().game()) totem_.back(*g, client().snap());
+    totem_ = {};
+    restoreAt_ = 0;
   }
 };
 REGISTER_BEHAVIOR(PredictDoubleHandB, "predict-double-hand");
@@ -1183,8 +1157,7 @@ struct SilentAimB : Behavior {
     const EntityInfo* best = nullptr;
     float bestOff = 1e9f;
     for (auto& e : s.entities) {
-      if (e.dead || !isEnemyOf(s, e, false)) continue;
-      if (playersOnly && e.kind != EntKind::Player) continue;
+      if (e.kind == EntKind::Player ? !isEnemyOf(s, e, false) : e.dead || playersOnly || !targetMatch(e, "")) continue;
       if (eyeToBox(s, e) > reachLimit()) continue;
       Vec3 p = anatomyAim(s, e, bands, use, 7);
       float yaw, pitch;
@@ -1265,8 +1238,10 @@ struct SwapHitB : Behavior {
 
     // our WndProc runs before the game: swallow the click, swap now, and issue
     // the hit ourselves after the configured delay.
-    prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-    invq::hold(*g, s.self, slot, 3600000, this); // held until the swap-back delay restores it
+    int prev = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
+    uint64_t holdMs = (uint64_t)(m.fval("swap-hit-swap-delay") + m.fval("swap-hit-swap-back-delay")) + 1000;
+    if (!invq::hold(*g, s.self, slot, holdMs, this)) return; // switch window busy: a normal hit
+    prevSlot_ = prev;
     target_ = t->handle;
     pending_ = true;
     hitAt_ = nowMs() + (uint64_t)m.fval("swap-hit-swap-delay");
@@ -1296,6 +1271,8 @@ struct SwapHitB : Behavior {
     }
   }
   void onDisable(Module& m) override {
+    Game* g = client().game();
+    if (g && (pending_ || swapped_) && prevSlot_ >= 0) invq::release(*g, client().snap().self);
     pending_ = false; swapped_ = false; prevSlot_ = -1; target_ = 0;
     (void)m;
   }
@@ -1319,7 +1296,7 @@ struct TotemHitB : Behavior {
       if (t && t->kind == EntKind::Player) g.setSprint(true);
     }
   }
-  void onDisable(Module& m) override { lastAttack_ = 0; (void)m; }
+  void onEnable(Module&) override { lastAttack_ = combat().attackAtMs; } // hits from before do not count
 };
 REGISTER_BEHAVIOR(TotemHitB, "totem-hit");
 } // namespace

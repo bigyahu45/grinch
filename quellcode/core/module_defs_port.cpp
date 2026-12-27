@@ -692,7 +692,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("shield-drain-max-range", "Max Range", 4.5f, 3.0f, 6.0f, 0.05f, 2, "Ignores targets beyond this distance (blocks)."),
   Setting::Float("shield-drain-min-fall-distance", "Min Fall Distance", 0.0f, 0.0f, 50.0f, 0.5f, 1, "Drains only after falling this far (blocks). 0 = always."),
   Setting::Bool("shield-drain-only-on-crosshair", "Only On Crosshair", false, "Drains only the player under your crosshair."),
-  Setting::Bool("shield-drain-require-mace", "Require Mace", true, "Runs only while holding a mace; disables auto-swap."),
+  Setting::Bool("shield-drain-require-mace", "Require Mace", true, "Runs only with a mace in hand; Auto Swap gets it out for you."),
   Setting::Bool("shield-drain-pause-on-ground", "Pause On Ground", false, "Stops draining when you touch the ground."),
   Setting::Float("shield-drain-clicks-per-tick", "Clicks Per Tick", 2.0f, 1.0f, 10.0f, 1.0f, 0, "Sends this many attacks per tick. 3 ≈ 60 CPS; 10 ≈ 200 CPS, blatant."),
   Setting::Bool("shield-drain-auto-swap", "Auto Swap", true, "Switches to a mace when you are not holding one."),

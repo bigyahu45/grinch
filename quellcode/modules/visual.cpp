@@ -1050,7 +1050,9 @@ struct PlayerEspB : Behavior {
         const float k = 0.3f - 0.3f * std::cos((float)(nowMs() % 100000) * 0.001f * m.fval("player-esp-animation-speed"));
         top = lerpColor(col, low, k); low = lerpColor(low, col, k);
       }
-      const Box3 b = entBox(e, 0.f);
+      Box3 b = entBox(e, 0.f);
+      const Vec3 moved = effPos(snap, e) - e.pos; // follow Misplace and Backtrack
+      b.mn = b.mn + moved; b.mx = b.mx + moved;
       Vec2 tl, br;
       if (!projBox(snap, b, tl, br)) continue;
 

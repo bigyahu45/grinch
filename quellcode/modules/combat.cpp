@@ -313,10 +313,10 @@ REGISTER_BEHAVIOR(TriggerbotB, "triggerbot");
 namespace {
 struct ReachB : Behavior {
   float applied_ = -1.f;
-  uint64_t lastAttack_ = 0;
+  uint64_t lastAttack_ = 0, setAtMs_ = 0;
+  float set_ = -1.f; // what the game was last told
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    (void)snap;
-    if (!m.enabled.load()) return;
+    if (!m.enabled.load() || !snap.inGame) return;
     // the reference: re-roll the reach inside [min,max] after each of our attacks
     if (combat().attackAtMs != lastAttack_ && combat().attackAtMs > 0) {
       lastAttack_ = combat().attackAtMs;
@@ -324,19 +324,32 @@ struct ReachB : Behavior {
     }
     if (applied_ < 0.f) {
       float lo = m.fval("reach-min-range"), hi = m.fval("reach-max-range");
-      if (m.bval("reach-combo-mode")) { // after the combo cap, only the legit range
-        float maxHits = m.fval("reach-max-hits");
-        if (maxHits > 0.5f && (float)combat().comboHits >= maxHits) hi = lo;
-      }
       if (hi < lo) hi = lo;
-      applied_ = lo + (float)rng().next01() * (hi - lo);
-      game.setReach(applied_);
-      setReachCurrent(applied_); // attack gates read the live roll (reachLimit())
+      float addLo = m.fval("reach-reach-min"), addHi = std::max(addLo, m.fval("reach-reach-max"));
+      applied_ = lo + (float)rng().next01() * (hi - lo) + addLo + (float)rng().next01() * (addHi - addLo);
+      if (rng().next01() * 100.0 >= m.fval("reach-chance")) applied_ = 3.f; // Chance: this hit stays vanilla
+      if (m.bval("reach-combo-mode")) { // past the combo cap: vanilla range
+        float maxHits = m.fval("reach-max-hits");
+        if (maxHits > 0.5f && (float)combat().comboHits >= maxHits) applied_ = 3.f;
+      }
+    }
+    float r = applied_;
+    if (m.bval("reach-sprint-check") && !snap.self.sprinting) r = 3.f;
+    if (r > 3.f && m.bval("reach-vertical-check")) { // same y level as the player in front of us: no reach
+      const EntityInfo* t = bestTarget(snap, "Players", r + 2.f, 60.f, true);
+      if (t && std::abs(t->pos.y - snap.self.pos.y) < 0.1f) r = 3.f;
+    }
+    // again every second: a respawn brings a new player with the vanilla range
+    if (r != set_ || nowMs() - setAtMs_ >= 1000) {
+      set_ = r;
+      setAtMs_ = nowMs();
+      game.setReach(r);
+      setReachCurrent(r); // attack gates read the live roll (reachLimit())
     }
   }
   void onDisable(Module&) override {
     if (Game* g = client().game()) g->setReach(3.f);
-    applied_ = -1.f;
+    applied_ = set_ = -1.f;
     lastAttack_ = 0;
     setReachCurrent(-1.f);
   }
@@ -424,9 +437,21 @@ struct SprintResetB : Behavior {
   uint64_t resetAtMs_ = 0;
   uint64_t holdUntilMs_ = 0;
   bool active_ = false, didReset_ = false;
+  std::string held_; // mode whose key we changed
+  void letGo(Game& game) { // the keys as the player really holds them
+    if (held_ == "W-Tap") game.setKey(keys::K_W, client().keyDown(keys::K_W));
+    else if (held_ == "S-Tap") game.setKey(keys::K_S, client().keyDown(keys::K_S));
+    else if (held_ == "Sneak") game.setKey(keys::K_LEFT_SHIFT, client().keyDown(keys::K_LEFT_SHIFT));
+    else game.setSprint(true);
+    active_ = didReset_ = false;
+  }
+  void onEnable(Module&) override { lastAttackSeen_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override {
+    if (Game* g = client().game(); g && didReset_) letGo(*g);
+    active_ = didReset_ = false;
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) { active_ = false; return; }
-    if (!snap.inGame) return;
+    if (!m.enabled.load() || !snap.inGame) return;
     if (combat().attackAtMs != lastAttackSeen_ && combat().attackAtMs > 0) {
       lastAttackSeen_ = combat().attackAtMs;
       if (m.bval("sprint-reset-weapons-only") && !holdingWeaponX(snap)) return;
@@ -439,11 +464,10 @@ struct SprintResetB : Behavior {
         float delay = std::max(0.f, m.fval("sprint-reset-delay") + react);
         resetAtMs_ = nowMs() + (uint64_t)delay;
         float hmin = m.fval("sprint-reset-hold-length-min"), hmax = m.fval("sprint-reset-hold-length-max");
-        double hold = rng().range(60.0, 130.0); // fallback window
-        if (hmax > hmin) hold = rng().range((double)hmin, (double)hmax);
+        double hold = rng().range((double)hmin, (double)std::max(hmin, hmax));
         holdUntilMs_ = resetAtMs_ + (uint64_t)hold;
+        if (didReset_) letGo(game); // a new hit during the last tap
         active_ = true;
-        didReset_ = false;
       }
     }
     if (!active_) return;
@@ -452,19 +476,13 @@ struct SprintResetB : Behavior {
     std::string mode = m.enumVal("sprint-reset-mode");
     if (!didReset_) {
       didReset_ = true;
+      held_ = mode;
       if (mode == "W-Tap") game.setKey(keys::K_W, false);
       else if (mode == "S-Tap") game.setKey(keys::K_S, true);
       else if (mode == "Sneak") game.setKey(keys::K_LEFT_SHIFT, true);
       else game.setSprint(false);
     }
-    if (now >= holdUntilMs_) { // the reference: randomized release window
-      if (mode == "W-Tap") game.setKey(keys::K_W, client().keyDown(keys::K_W));
-      else if (mode == "S-Tap") game.setKey(keys::K_S, client().keyDown(keys::K_S));
-      else if (mode == "Sneak") game.setKey(keys::K_LEFT_SHIFT, client().keyDown(keys::K_LEFT_SHIFT));
-      else game.setSprint(true);
-      active_ = false;
-      didReset_ = false;
-    }
+    if (now >= holdUntilMs_) letGo(game); // the reference: randomized release window
   }
 };
 REGISTER_BEHAVIOR(SprintResetB, "sprint-reset");
@@ -609,7 +627,7 @@ struct VelocityB : Behavior {
         // horizontal %: random share in the reference's [Horizontal min, Horizontal max] window
         float minH = m.fval("velocity-horizontal-min"), maxH = m.fval("velocity-horizontal-max");
         float h;
-        if (mode == "Legit") h = std::max(minH, std::max(90.f, maxH)); // subtle only
+        if (mode == "Legit") h = 90.f; // ignores the sliders, as its description says
         else h = minH + (float)bh::rng().next01() * std::max(0.f, maxH - minH);
         // kite: boosted knockback while running away from the tracked enemy
         float minK = m.fval("velocity-min-kite"), maxK = m.fval("velocity-max-kite");
@@ -626,7 +644,7 @@ struct VelocityB : Behavior {
         }
         // vertical %: random share in the reference's [Vertical min, Vertical max] window
         float vmin = m.fval("velocity-vertical-min"), vmax = m.fval("velocity-vertical-max");
-        float v = mode == "Legit" ? 1.f
+        float v = mode == "Legit" ? 100.f
           : vmin + (float)bh::rng().next01() * std::max(0.f, vmax - vmin);
         game.scaleVelocity(h / 100.f, v / 100.f, h / 100.f);
       }
@@ -639,28 +657,29 @@ REGISTER_BEHAVIOR(VelocityB, "velocity");
 
 // ================================================================ Lag Range
 namespace {
+// Holds our packets for a moment, lets them through, and again, while an enemy is in melee
+// distance. Held without an end the server saw nothing of us at all.
 struct LagRangeB : Behavior {
   bool lagging_ = false;
+  uint64_t changedMs_ = 0;
+  void set(Game& game, bool on) {
+    if (on == lagging_) return;
+    lagging_ = on;
+    changedMs_ = nowMs();
+    setFakeLagging(on);
+    game.holdFakeLag(on);
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) {
-      if (lagging_) { game.holdFakeLag(false); lagging_ = false; }
-      return;
-    }
-    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) return;
-    float range = m.fval("lag-range-weapons-only"); // slider is the lag range (blocks)
-    const EntityInfo* t = bestTarget(snap, "Players", range, 180.f, true);
-    float d = t ? distTo(snap, *t) : 0.f;
-    bool want = t && d >= 3.f && d <= range;
-    if (want != lagging_) {
-      lagging_ = want;
-      setFakeLagging(want);
-    }
-    game.holdFakeLag(lagging_);
+    if (!m.enabled.load()) return;
+    if (!snap.inGame || snap.onScreen || client().gameplayPaused()) { set(game, false); return; }
+    const EntityInfo* t = holdingWeaponX(snap) ? bestTarget(snap, "Players", 6.f, 180.f, true) : nullptr;
+    if (!t || distTo(snap, *t) < 3.f) { set(game, false); return; }
+    // the slider's id is older than its meaning: it is the time one hold takes (ms)
+    uint64_t since = nowMs() - changedMs_;
+    if (since >= (lagging_ ? (uint64_t)m.fval("lag-range-weapons-only") : 100)) set(game, !lagging_);
   }
   void onDisable(Module&) override {
-    if (Game* g = client().game()) g->holdFakeLag(false);
-    lagging_ = false;
-    setFakeLagging(false);
+    if (Game* g = client().game()) set(*g, false);
   }
 };
 REGISTER_BEHAVIOR(LagRangeB, "lag-range");

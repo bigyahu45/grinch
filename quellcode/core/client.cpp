@@ -146,6 +146,7 @@ bool Client::handleMouseButton(int button, bool down) {
   for (auto& m : mm_.modules)
     if (m->behavior) { bh::invq::setActiveModule(m.get()); m->behavior->onMouseButton(*m, button, down, snap_); }
   bh::invq::setActiveModule(nullptr);
+  if (swallowNextClick.load() && button == 0) manualClick_.store(false); // the game never sees it: no hit of yours
   // A behavior called swallowClick() while handling this event: drop it from the game.
   return !swallowNextClick.load();
 }

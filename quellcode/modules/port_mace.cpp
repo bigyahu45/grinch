@@ -332,42 +332,45 @@ namespace {
 struct MacePotB : Behavior {
   Timer step_;
   Swapper swap_;
-  int thrown_ = 0;
-  bool done_ = false;
-  void onEnable(Module&) override { thrown_ = 0; done_ = false; }
+  uint64_t thrownAt_[2] = {}; // speed, strength
+  static constexpr uint64_t kLastsMs = 90000; // the shortest splash potion of the two
+  void onEnable(Module&) override { thrownAt_[0] = thrownAt_[1] = 0; }
+  void onDisable(Module&) override { if (Game* g = client().game()) swap_.back(*g, client().snap().self); }
+  // hotbar slot of a splash potion of that kind, by its shown name (English, German)
+  static int find(const PlayerInfo& p, int kind) {
+    for (int i = 0; i < 9; i++) {
+      const ItemStackInfo& it = p.hotbar[i];
+      if (it.empty || !contains(lower(it.itemName), "splash_potion")) continue; // a drinkable one is not thrown
+      std::string dn = lower(it.display);
+      if (kind == 0 ? contains(dn, "speed") || contains(dn, "swift") || contains(dn, "schnelligkeit")
+                    : contains(dn, "strength") || contains(dn, "rke")) return i;
+    }
+    return -1;
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (done_) return;
+    if (s.self.health <= 0.f) thrownAt_[0] = thrownAt_[1] = 0; // the effects are gone
+    int slot = -1, kind = 0;
+    for (; kind < 2; kind++)
+      if ((!thrownAt_[kind] || nowMs() - thrownAt_[kind] >= kLastsMs) && (slot = find(s.self, kind)) >= 0) break;
     // pot while diving on a target (self-buff before the smash lands)
-    const EntityInfo* t = playerTarget(s, 12.f);
-    if (!t || s.self.onGround || s.self.velocity.y > -0.1f) return;
+    bool dive = !s.self.onGround && s.self.velocity.y <= -0.1f && playerTarget(s, 12.f);
+    if (slot < 0 || !dive) { // done, or nothing to throw: back to the weapon
+      swap_.back(g, s.self);
+      if (slot < 0 && (thrownAt_[0] || thrownAt_[1]) && m.bval("mace-pot-auto-disable")) client().setModuleEnabled(&m, false);
+      return;
+    }
     if (!step_.elapsed((uint64_t)m.fval("mace-pot-delay"))) return;
-    // find a splash potion (prefer speed/strength by display name)
-    int slot = -1;
-    for (int i = 0; i < 9; i++) {
-      const ItemStackInfo& it = s.self.hotbar[i];
-      if (it.empty || !contains(lower(it.itemName), "potion")) continue;
-      std::string dn = lower(it.display);
-      if (contains(dn, "speed") || contains(dn, "swift") || contains(dn, "strength") || contains(dn, "schnelligkeit") || contains(dn, "rke")) { slot = i; break; }
-      if (slot < 0) slot = i;
-    }
-    if (slot < 0) return;
-    if (slot != s.self.hotbarIndex) {
+    if (slot != s.self.hotbarIndex || swap_.prevSlot >= 0) {
       if (swap_.prevSlot < 0) swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      if (!invq::hold(g, s.self, slot, 3600000, this)) return; // switch pending: retry next tick
+      if (!invq::hold(g, s.self, slot, 2000, this)) return; // switch pending: retry next tick
     }
-    float pitch = m.fval("mace-pot-pitch");
-    rot::snap(s.self.yaw, pitch); // throw at our own feet while falling
+    rot::snap(s.self.yaw, m.fval("mace-pot-pitch")); // throw at our own feet while falling
     g.useItem();
     rot::snap(s.self.yaw, s.self.pitch);
-    thrown_++;
+    thrownAt_[kind] = nowMs();
     step_.reset();
-    if (thrown_ >= 2) { // speed + strength
-      swap_.back(g, s.self);
-      done_ = true;
-      if (m.bval("mace-pot-auto-disable")) m.setEnabled(false);
-    }
   }
 };
 REGISTER_BEHAVIOR(MacePotB, "mace-pot");
@@ -390,7 +393,7 @@ struct MacePredictionB : Behavior {
       std::vector<Vec3> pts;
       pts.push_back(p);
       for (int i = 0; i < maxT; i++) {
-        v.y -= 0.08f; // player gravity
+        v = Vec3(v.x * 0.91f, (v.y - 0.08f) * 0.98f, v.z * 0.91f); // a falling player: gravity, then drag
         p = p + v;
         pts.push_back(p);
         if (Game* g = client().game(); g && g->blockAt(Vec3(p.x, p.y - 0.1f, p.z))) break;
@@ -477,29 +480,26 @@ namespace {
 struct ShieldDrainB : Behavior {
   FallTracker fall_;
   Swapper swap_;
-  bool swapped_ = false;
-  void onDisable(Module&) override { swapped_ = false; }
+  void onDisable(Module& m) override {
+    if (Game* g = client().game()) swap_.finish(*g, client().snap().self, m.bval("shield-drain-silent"));
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     float fall = fall_.update(s.self);
     const EntityInfo* t = playerTarget(s, m.fval("shield-drain-max-range"));
-    bool target = t && horizDist(s.self.pos, t->pos) <= m.fval("shield-drain-horizontal-target-dist");
+    bool target = t && atk::shieldUp(*t) && horizDist(s.self.pos, t->pos) <= m.fval("shield-drain-horizontal-target-dist");
     if (m.bval("shield-drain-only-on-crosshair") && t)
       target = target && g.crosshairEntity() == t->handle;
-    if (!target || !t) {
-      if (swapped_ && m.bval("shield-drain-silent")) swap_.back(g, s.self); // target stopped shielding
-      swapped_ = false;
+    if (!target) { // target stopped shielding: Silent goes back to your slot, else the mace stays out
+      swap_.finish(g, s.self, m.bval("shield-drain-silent"));
       return;
     }
     if (m.bval("shield-drain-pause-on-ground") && s.self.onGround) return;
     if (m.fval("shield-drain-min-fall-distance") > 0.f && fall < m.fval("shield-drain-min-fall-distance")) return;
-    if (m.bval("shield-drain-require-mace")) {
-      if (!holdingLike(s.self, "mace") && !swapped_) {
-        if (!m.bval("shield-drain-auto-swap")) return;
-        if (swap_.swapTo(g, s.self, "mace")) swapped_ = true;
-      }
-    }
+    bool mace = holdingLike(s.self, "mace");
+    if (m.bval("shield-drain-auto-swap") && (!mace || swap_.prevSlot >= 0)) mace = swap_.swapTo(g, s.self, "mace"); // renews the hold
+    if (m.bval("shield-drain-require-mace") && !mace) return;
     if (!atk::mayAttack(50)) return; // shared swing gate (the burst itself is one module's tick)
     int clicks = (int)m.fval("shield-drain-clicks-per-tick");
     for (int i = 0; i < clicks; i++) g.attack(t->handle);
@@ -537,6 +537,7 @@ struct WindChargeAuraB : Behavior {
       rot::snap(yaw, pitch);
       g.attack(e.handle);
       registerAttack(e.handle);
+      rot::snap(s.self.yaw, s.self.pitch); // aimed for the hit only, like Kill Aura
       break; // one charge per tick
     }
   }
@@ -745,29 +746,24 @@ namespace {
 struct KeyWindChargeB : Behavior {
   Timer step_;
   Swapper swap_;
-  int invSlot_ = -1;
   void onEnable(Module&) override { step_.reset(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     if (!step_.elapsed(rangeMs(m, "key-wind-charge-delay"))) return;
     bool silent = m.enumVal("key-wind-charge-mode") == "Silent";
-    if (silent) {
-      int inv = invFind(s.self, "wind_charge");
-      if (inv >= 0) {
-        invSlot_ = inv;
-        g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
-      } else if (!holdingLike(s.self, "wind_charge")) {
-        m.setEnabled(false);
-        return;
-      }
-    } else if (hotbarFind(s.self, "wind_charge") < 0 && !holdingLike(s.self, "wind_charge")) {
+    bool hotbar = hotbarFind(s.self, "wind_charge") >= 0 || holdingLike(s.self, "wind_charge");
+    int inv = silent && !hotbar && !s.onScreen ? invFind(s.self, "wind_charge") : -1; // Silent also takes one out of the inventory
+    if (inv >= 0) {
+      g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
+    } else if (!hotbar) {
       m.setEnabled(false);
       return;
     } else if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
     rot::snap(s.self.yaw, 80.f); // at the feet
     g.useItem();
-    if (silent && invSlot_ >= 0) g.clickSlot(invSlot_, s.self.hotbarIndex, "SWAP");
+    if (silent) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
+    if (inv >= 0) g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
     else swap_.back(g, s.self);
     m.setEnabled(false);
   }
@@ -858,18 +854,16 @@ struct ShortWindChargeB : Behavior {
       m.setEnabled(false);
       return;
     }
+    float pitch = m.fval("short-wind-charge-pitch-1");
+    if (legit && std::abs(pitch - s.self.pitch) > 2.f) { // turn the camera first, throw once it is there
+      rot::snap(s.self.yaw, smoothAngle(s.self.pitch, pitch, std::min(1.f, m.fval("short-wind-charge-smoothing") * 0.5f)));
+      return;
+    }
     if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
     if (m.bval("short-wind-charge-auto-jump")) g.jump();
-    float pitch = m.fval("short-wind-charge-pitch-1");
-    if (legit) {
-      // legit still fires this tick, so the angle must land before the use; the
-      // smoothing curve only shapes how far this one throw turns.
-      float t01 = std::max(0.f, std::min(1.f, m.fval("short-wind-charge-smoothing") * 0.25f));
-      rot::snap(s.self.yaw, smoothAngle(s.self.pitch, pitch, t01));
-    } else {
-      rot::snap(s.self.yaw, pitch);
-    }
+    rot::snap(s.self.yaw, pitch);
     g.useItem();
+    if (!legit) rot::snap(s.self.yaw, s.self.pitch); // silent: the camera never moved
     swap_.finish(g, s.self, m.bval("short-wind-charge-switch-back"));
     m.setEnabled(false);
   }
@@ -952,20 +946,14 @@ REGISTER_BEHAVIOR(InstantLungeB, "instant-lunge");
 
 // ============================================================ Spear Damage Indicator
 namespace {
+// While a spear is lowered (right click held) its hit grows with your speed toward where you
+// look: what it would deal right now to a target that stands still, before armor.
 struct SpearDamageIndicatorB : Behavior {
-  FallTracker fall_;
-  uint64_t lastAttack_ = 0;
   float dmg_ = 0.f;
-  void tick(Module& m, Game& g, const GameSnapshot& s) override {
-    if (!m.enabled.load()) return;
-    if (!s.inGame) return;
-    float fall = fall_.update(s.self);
-    if (s.self.onGround) dmg_ = 0.f; // accumulation resets when you land
-    const CombatShared& c = combat();
-    if (c.attackAtMs != lastAttack_ && holdingLike(s.self, "spear")) {
-      lastAttack_ = c.attackAtMs;
-      dmg_ += 2.f + fall * 0.5f; // spear smash damage grows with the fall
-    }
+  void tick(Module& m, Game&, const GameSnapshot& s) override {
+    if (!m.enabled.load() || !s.inGame) return;
+    dmg_ = s.self.usingItem && holdingLike(s.self, "spear")
+        ? hearts::spearDamage(s.self.heldName, (s.self.pos - s.self.prevPos).dot(mcLookDir(s.self.yaw, s.self.pitch))) : 0.f;
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !s.inGame || dmg_ <= 0.f) return;
@@ -1070,25 +1058,43 @@ struct PearlFollowB : Behavior {
   uint64_t pearlHandle_ = 0;
   Vec3 theirLanding_ = Vec3(0, 1e9f, 0);
   int stage_ = 0; // 0 scan, 1 wait delay, 2 thrown (swap-back pending), 3 done
-  void onEnable(Module&) override { stage_ = 0; pearlHandle_ = 0; }
+  std::unordered_map<uint64_t, uint64_t> thrower_; // pearl -> player nearest to it when we first saw it (0 = none, kUs = us)
+  static constexpr uint64_t kUs = ~0ull; // handles are small numbers
+  void onEnable(Module&) override { stage_ = 0; pearlHandle_ = 0; thrower_.clear(); }
+  void onDisable(Module&) override { if (Game* g = client().game()) swap_.back(*g, client().snap().self); }
+  void trackThrowers(const GameSnapshot& s) {
+    std::unordered_map<uint64_t, uint64_t> keep;
+    for (auto& e : s.entities) {
+      if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
+      auto it = thrower_.find(e.handle);
+      if (it != thrower_.end()) { keep.insert(*it); continue; }
+      float best = 6.f, mine = e.pos.distTo(s.self.eye); // a pearl flies up to 1.5 blocks a tick
+      uint64_t who = 0;
+      if (mine < best) { best = mine; who = kUs; }
+      for (auto& p : s.entities)
+        if (p.kind == EntKind::Player && !p.dead && e.pos.distTo(p.pos + Vec3(0, p.size.y * 0.85f, 0)) < best) {
+          best = e.pos.distTo(p.pos + Vec3(0, p.size.y * 0.85f, 0));
+          who = p.handle;
+        }
+      keep[e.handle] = who;
+    }
+    thrower_.swap(keep);
+  }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (m.bval("pearl-follow-only-on-ground") && !s.self.onGround) return;
+    trackThrowers(s);
+    if (stage_ == 0 && m.bval("pearl-follow-only-on-ground") && !s.self.onGround) return;
     if (stage_ == 0) {
       // an enemy pearl in flight within the thrower range
       for (auto& e : s.entities) {
         if (e.dead || e.kind != EntKind::Projectile || !contains(lower(e.typeName), "pearl")) continue;
         if (e.pos.distTo(s.self.pos) > m.fval("pearl-follow-thrower-range")) continue;
-        if (m.bval("pearl-follow-target-only")) {
-          // only pearls thrown by our locked target: an enemy player near its origin
-          bool fromTarget = false;
-          for (auto& p : s.entities) {
-            if (p.kind != EntKind::Player || p.dead) continue;
-            if (p.pos.distTo(e.prevPos) < 4.f) { fromTarget = true; break; }
-          }
-          if (!fromTarget) continue;
-        }
+        uint64_t by = thrower_[e.handle];
+        if (by == kUs) continue; // our own
+        const EntityInfo* thrower = by ? byHandle(s, by) : nullptr;
+        if (thrower && !isEnemyOf(s, *thrower, false)) continue; // a friend's
+        if (m.bval("pearl-follow-target-only") && !tgt::isTarget(s, by)) continue;
         Vec3 v = e.pos - e.prevPos; // per-tick pearl velocity
         Vec3 landing = simulatePearl(e.pos, v, 200);
         float dUs = landing.distTo(s.self.pos);
