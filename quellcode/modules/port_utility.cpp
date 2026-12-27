@@ -25,7 +25,9 @@ namespace {
 struct Swapper {
   int prevSlot = -1;
   bool swapTo(Game& g, const PlayerInfo& p, const char* frag, uint64_t revertMs = 600) {
-    int idx = hotbarFind(p, frag);
+    return swapTo(g, p, hotbarFind(p, frag), revertMs);
+  }
+  bool swapTo(Game& g, const PlayerInfo& p, int idx, uint64_t revertMs = 600) {
     if (idx < 0) return false;
     prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : p.hotbarIndex;
     return invq::hold(g, p, idx, revertMs, this);
@@ -562,7 +564,14 @@ struct AutoPotB : Behavior {
     bool holding = contains(lower(s.self.heldName), "splash_potion");
     if (m.enumVal("auto-pot-mode") == "While Holding" && !holding) return;
     if (!cool_.elapsed(800)) return; // gap between throws
-    if (!holding && !pot_.swapTo(g, s.self, "splash_potion")) return;
+    // a healing potion if there is one, any other splash potion only without one
+    int heal = -1;
+    for (int i = 0; i < 9 && heal < 0; i++) {
+      const ItemStackInfo& it = s.self.hotbar[i];
+      if (contains(it.itemName, "splash_potion") && healName(lower(it.display))) heal = i;
+    }
+    if (heal >= 0 ? heal != s.self.hotbarIndex && !pot_.swapTo(g, s.self, heal)
+                  : !holding && !pot_.swapTo(g, s.self, "splash_potion")) return;
     // throw straight up at the configured pitch so it lands on us; the camera
     // itself never moves.
     float sy = s.self.yaw, sp = s.self.pitch;
