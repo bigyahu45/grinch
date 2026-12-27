@@ -302,7 +302,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-pearl-catch-smoothing", "Smoothing", 0.5f, 0.1f, 2.0f, 0.05f, 2, "Scales the camera rotation speed (x). Lower = slower, more human."),
   }));
   mm.add(Module("auto-pickaxe", "Auto Pickaxe", "Automatically switches to a pickaxe in your hotbar when mining the block below you", Category::Utility, Behavior::create("auto-pickaxe"), {
-  Setting::Bool("auto-pickaxe-only-when-mining", "Only When Mining", true, "Switches only while you are mining a block."),
+  Setting::Bool("auto-pickaxe-only-when-mining", "Only When Mining", true, "Switches only while you are mining. Off: as soon as you look at the block below you."),
   Setting::Bool("auto-pickaxe-from-inventory", "From Inventory", true, "Also pull a pickaxe out of your main inventory (silent SWAP)."),
   Setting::Float("auto-pickaxe-delay-min", "Delay min", 30.0f, 0.0f, 300.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),
   Setting::Float("auto-pickaxe-delay-max", "Delay max", 50.0f, 0.0f, 300.0f, 1.0f, 0, "Waits a random time in this range between actions (ms)."),

@@ -508,8 +508,15 @@ struct AutoPickaxeB : Behavior {
     if (!s.inGame || client().gameplayPaused()) { restore(g, s.self); return; }
     // swap out whatever you're holding while a dig is in progress so the sword
     // never eats the durability, and put it back when the dig ends.
-    bool mining = client().mouseDown(0) && g.destroyStage() >= 0;
-    if (!mining) { restore(g, s.self); return; }
+    // Not the dig progress: the switch itself resets it, and the pickaxe went straight back.
+    Vec3 b;
+    std::string under = s.onScreen ? "" : raycastBlock(g, s, b);
+    bool below = !under.empty() && b.y < s.self.pos.y - 0.5f && std::abs(b.x + 0.5f - s.self.pos.x) < 0.8f && std::abs(b.z + 0.5f - s.self.pos.z) < 0.8f;
+    bool held = client().mouseDown(0);
+    if (swapped_ ? !held && !(below && !m.bval("auto-pickaxe-only-when-mining")) : !below || (!held && m.bval("auto-pickaxe-only-when-mining"))) {
+      restore(g, s.self);
+      return;
+    }
     if (swapped_ || holdingLike(s.self, "pickaxe")) return;
     if (nowMs() < next_) return;
 
@@ -521,8 +528,9 @@ struct AutoPickaxeB : Behavior {
       if (it.damage < bd) { bd = it.damage; slot = i; }
     }
     if (slot >= 0) {
-      prevSlot_ = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
-      invq::hold(g, s.self, slot, 3600000, this); // held until the dig ends
+      int prev = invq::originalSlot() >= 0 ? invq::originalSlot() : s.self.hotbarIndex;
+      if (!invq::hold(g, s.self, slot, 3600000, this)) return; // held until the dig ends; busy: next tick
+      prevSlot_ = prev;
       swapped_ = true;
     } else if (m.bval("auto-pickaxe-from-inventory")) {
       int inv = -1; bd = 1e9f;
