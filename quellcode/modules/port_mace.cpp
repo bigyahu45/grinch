@@ -94,17 +94,6 @@ inline float horizDist(const Vec3& a, const Vec3& b) {
 inline uint32_t withAlpha(uint32_t rgb, float alpha255) {
   return (((uint32_t)std::max(0.f, std::min(255.f, alpha255)) & 0xFF) << 24) | (rgb & 0xFFFFFF);
 }
-// Prefer an enchanted mace when the enchant check matters (Breach vs Density).
-inline int maceSlot(const PlayerInfo& p, bool enchantedFirst) {
-  int first = -1;
-  for (int i = 0; i < 9; i++) {
-    if (p.hotbar[i].empty || !contains(lower(p.hotbar[i].itemName), "mace")) continue;
-    if (first < 0) first = i;
-    if (enchantedFirst && p.hotbar[i].enchanted) return i;
-  }
-  return first;
-}
-
 // ============================================================ Auto Mace
 namespace {
 struct AutoMaceB : Behavior {
