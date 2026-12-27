@@ -643,10 +643,20 @@ static void readBlastInputs(jobject living, float& tough, int& res, int& epf) {
   }
 }
 
-// Heart Indicators Math inputs. Only while that module is on: per-frame JNI per player.
+// Gear and damage inputs. Only while a module needs them: per-frame JNI per player.
 static bool wantHeartInputs() {
   Module* m = client().mm().byId("heart-indicators-math");
   return m && m->enabled.load();
+}
+
+static bool wantDamageEvents() { return wantHeartInputs() || client().mm().isModuleEnabled("duel-info"); }
+// the tags only show enchantments: twice a second is enough for them
+static bool wantGearText() {
+  auto on = [](const char* id, std::initializer_list<const char*> any) {
+    Module* m = client().mm().byId(id);
+    return m && m->enabled.load() && std::any_of(any.begin(), any.end(), [&](const char* s) { return m->bval(s); });
+  };
+  return on("name-tags", {"name-tags-enchantments", "name-tags-show-enchants"}) || on("player-esp", {"player-esp-show-enchants"});
 }
 
 static void readEnchants(jobject st, GearInfo& g) {
@@ -1050,6 +1060,7 @@ void buildSnapshot(GameSnapshot& snap) {
     }
   }
 
+  const bool heartInputs = wantHeartInputs(), damageEvents = wantDamageEvents(), gearText = wantGearText();
   // ---- entities (tabConn: tab-list lookups for players' ping / game mode)
   jobject tabConn = e->GetObjectField(pl, F_Lp_connection);
   clearEx();
