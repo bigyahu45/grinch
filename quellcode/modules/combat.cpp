@@ -431,9 +431,21 @@ struct SprintResetB : Behavior {
   uint64_t resetAtMs_ = 0;
   uint64_t holdUntilMs_ = 0;
   bool active_ = false, didReset_ = false;
+  std::string held_; // mode whose key we changed
+  void letGo(Game& game) { // the keys as the player really holds them
+    if (held_ == "W-Tap") game.setKey(keys::K_W, client().keyDown(keys::K_W));
+    else if (held_ == "S-Tap") game.setKey(keys::K_S, client().keyDown(keys::K_S));
+    else if (held_ == "Sneak") game.setKey(keys::K_LEFT_SHIFT, client().keyDown(keys::K_LEFT_SHIFT));
+    else game.setSprint(true);
+    active_ = didReset_ = false;
+  }
+  void onEnable(Module&) override { lastAttackSeen_ = combat().attackAtMs; } // hits from before do not count
+  void onDisable(Module&) override {
+    if (Game* g = client().game(); g && didReset_) letGo(*g);
+    active_ = didReset_ = false;
+  }
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
-    if (!m.enabled.load()) { active_ = false; return; }
-    if (!snap.inGame) return;
+    if (!m.enabled.load() || !snap.inGame) return;
     if (combat().attackAtMs != lastAttackSeen_ && combat().attackAtMs > 0) {
       lastAttackSeen_ = combat().attackAtMs;
       if (m.bval("sprint-reset-weapons-only") && !holdingWeaponX(snap)) return;
@@ -446,11 +458,10 @@ struct SprintResetB : Behavior {
         float delay = std::max(0.f, m.fval("sprint-reset-delay") + react);
         resetAtMs_ = nowMs() + (uint64_t)delay;
         float hmin = m.fval("sprint-reset-hold-length-min"), hmax = m.fval("sprint-reset-hold-length-max");
-        double hold = rng().range(60.0, 130.0); // fallback window
-        if (hmax > hmin) hold = rng().range((double)hmin, (double)hmax);
+        double hold = rng().range((double)hmin, (double)std::max(hmin, hmax));
         holdUntilMs_ = resetAtMs_ + (uint64_t)hold;
+        if (didReset_) letGo(game); // a new hit during the last tap
         active_ = true;
-        didReset_ = false;
       }
     }
     if (!active_) return;
@@ -459,19 +470,13 @@ struct SprintResetB : Behavior {
     std::string mode = m.enumVal("sprint-reset-mode");
     if (!didReset_) {
       didReset_ = true;
+      held_ = mode;
       if (mode == "W-Tap") game.setKey(keys::K_W, false);
       else if (mode == "S-Tap") game.setKey(keys::K_S, true);
       else if (mode == "Sneak") game.setKey(keys::K_LEFT_SHIFT, true);
       else game.setSprint(false);
     }
-    if (now >= holdUntilMs_) { // the reference: randomized release window
-      if (mode == "W-Tap") game.setKey(keys::K_W, client().keyDown(keys::K_W));
-      else if (mode == "S-Tap") game.setKey(keys::K_S, client().keyDown(keys::K_S));
-      else if (mode == "Sneak") game.setKey(keys::K_LEFT_SHIFT, client().keyDown(keys::K_LEFT_SHIFT));
-      else game.setSprint(true);
-      active_ = false;
-      didReset_ = false;
-    }
+    if (now >= holdUntilMs_) letGo(game); // the reference: randomized release window
   }
 };
 REGISTER_BEHAVIOR(SprintResetB, "sprint-reset");
