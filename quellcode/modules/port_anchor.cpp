@@ -1557,7 +1557,9 @@ REGISTER_BEHAVIOR(CartAuraB, "cart-aura");
 
 namespace {
 struct CartPearlCatchB : Behavior {
-  enum Phase { Idle, Place, Fire } phase_ = Idle;
+  enum Phase { Idle, Place, Ignite, Fire, Draw } phase_ = Idle;
+  bool drawing_ = false; // we hold the use key
+  void onDisable(Module&) override { if (Game* g = client().game(); g && drawing_) g->setKey(keys::K_MOUSE_RIGHT, false); drawing_ = false; phase_ = Idle; }
   Timer step_; uint64_t pearl_ = 0; Vec3 landing_, spot_;
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
@@ -1572,6 +1574,7 @@ struct CartPearlCatchB : Behavior {
         // (TNT cart at the landing spot: only our own damage matters here)
         float self = blastDamage(g, s, land, 4.f, blastSelf(s));
         if (self > m.fval("cart-pearl-catch-max-self-damage")) continue;
+        if (blastDamage(g, s, land, 4.f, blastPoint(land)) < m.fval("cart-pearl-catch-min-damage")) continue;
         pearl_ = e.handle; landing_ = land; spot_ = blockCoord(land + Vec3(0, .05f, 0));
         if (!airAt(g, spot_) || !inUseReach(s, spot_)) continue;
         phase_ = Place; step_.reset();
@@ -1585,24 +1588,48 @@ struct CartPearlCatchB : Behavior {
       if (p && !p->dead) return; // wait for the landing
       if (!airAt(g, spot_)) { phase_ = Idle; return; }
       if (!placeRailCart(g, s.self, spot_, (int)m.fval("cart-pearl-catch-switch-delay"))) { phase_ = Idle; return; }
+      phase_ = Ignite; step_.reset();
+      return;
+    }
+    const bool xbow = m.bval("cart-pearl-catch-prefer-xbow") && hotbarFind(s.self, "crossbow") >= 0 && hotbarFind(s.self, "flint_and_steel") >= 0;
+    int bow = -1;
+    for (int i = 0; i < 9; i++) if (isId(s.self.hotbar[i].itemName, "bow")) bow = i;
+    if (phase_ != Draw && !step_.elapsed((uint64_t)(m.fval("cart-pearl-catch-switch-delay") * 50.f))) return;
+    if (phase_ == Ignite) { // the arrow only sets the cart off when it burns: a fire on our side of the rail
+      Vec3 d = s.self.pos - Vec3(spot_.x + .5f, s.self.pos.y, spot_.z + .5f), f = spot_;
+      if (std::abs(d.x) >= std::abs(d.z)) f.x += d.x > 0 ? 1.f : -1.f; else f.z += d.z > 0 ? 1.f : -1.f;
+      if (hotbarFind(s.self, "flint_and_steel") >= 0 && airAt(g, f) && solidAt(g, f + Vec3(0, -1, 0)) && !cellHasPlayer(s, f)) {
+        Swapper fs;
+        if (!fs.swapTo(g, s.self, "flint_and_steel")) return; // switch pending
+        useOnTop(g, f + Vec3(0, -1, 0));
+      }
       phase_ = Fire; step_.reset();
       return;
     }
-    if (!step_.elapsed((uint64_t)(m.fval("cart-pearl-catch-switch-delay") * 50.f))) return;
     const EntityInfo* cart = findNamed(s, "minecart", 6.f);
-    if (!cart) { phase_ = Idle; return; }
-    Vec3 p = aimPoint(s, *cart, true);
-    float yaw, pitch; anglesTo(s.self.eye, p, yaw, pitch);
+    if (!cart || (!xbow && bow < 0)) { stop(g, s); return; }
+    float yaw, pitch; anglesTo(s.self.eye, cart->pos + Vec3(0, .35f, 0), yaw, pitch);
     bool silent = m.bval("cart-pearl-catch-silent-aim");
     if (silent && !silentFovOk(s, yaw, m.fval("cart-pearl-catch-silent-aim-fov"))) return; // outside the Silent Aim FOV: not this tick
-    aimAction(yaw, pitch);
-    // detonate: flint & steel click on the cart when available
-    Swapper fs;
-    if (fs.swapTo(g, s.self, "flint")) useOnTop(g, blockCoord(cart->pos));
-    g.attack(cart->handle);
-    registerAttack(cart->handle);
-    if (silent) silentRestore(s); // silent: the camera never moved
-    phase_ = Idle; pearl_ = 0;
+    if (xbow) {
+      Swapper cb;
+      if (!cb.swapTo(g, s.self, "crossbow")) return; // switch pending
+      aimAction(yaw, pitch);
+      g.useItem(); // fire the charged crossbow
+      if (silent) silentRestore(s); // silent: the camera never moved
+      stop(g, s);
+      return;
+    }
+    // a bow shoots where you look when it is let go: that needs a real turn
+    if (!invq::hold(g, s.self, bow, 2000)) return;
+    rot::write(yaw, pitch, rot::Prio::Combat);
+    if (phase_ == Fire) { g.setKey(keys::K_MOUSE_RIGHT, true); drawing_ = true; phase_ = Draw; step_.reset(); return; }
+    if (step_.elapsed(700)) stop(g, s);
+  }
+  void stop(Game& g, const GameSnapshot& s) {
+    if (drawing_) g.setKey(keys::K_MOUSE_RIGHT, false); // lets the arrow go; the held slot goes back on its own
+    else invq::release(g, s.self);
+    drawing_ = false; phase_ = Idle; pearl_ = 0;
   }
   void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
     if (!m.enabled.load() || !m.bval("cart-pearl-catch-render") || phase_ == Idle) return;
