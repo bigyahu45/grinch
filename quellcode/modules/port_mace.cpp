@@ -554,6 +554,7 @@ struct WindChargeAuraB : Behavior {
       rot::snap(yaw, pitch);
       g.attack(e.handle);
       registerAttack(e.handle);
+      rot::snap(s.self.yaw, s.self.pitch); // aimed for the hit only, like Kill Aura
       break; // one charge per tick
     }
   }
