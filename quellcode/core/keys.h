@@ -29,14 +29,14 @@ enum : int {
   K_MENU = 348
 };
 
-// Human name for display in the menu ("R-Shift", "F3", "G", "Mouse3"...).
+// Human name for display in the menu ("R-Shift", "F3", "G", "Left click"...).
 inline std::string name(int glfwKey) {
   if (!glfwKey) return "None";
   if (glfwKey >= K_A && glfwKey <= K_Z) return std::string(1, (char)glfwKey);
   if (glfwKey >= K_0 && glfwKey <= K_9) return std::string(1, (char)glfwKey);
   if (glfwKey >= K_F1 && glfwKey <= K_F12) return "F" + std::to_string(glfwKey - K_F1 + 1);
   switch (glfwKey) {
-    case K_MOUSE_LEFT: return "Mouse1"; case K_MOUSE_RIGHT: return "Mouse2"; case K_MOUSE_MIDDLE: return "Mouse3";
+    case K_MOUSE_LEFT: return "Left click"; case K_MOUSE_RIGHT: return "Right click"; case K_MOUSE_MIDDLE: return "Middle click";
     case K_SPACE: return "Space"; case K_ENTER: return "Enter"; case K_KP_ENTER: return "Num-Enter";
     case K_TAB: return "Tab"; case K_BACKSPACE: return "Backspace"; case K_ESCAPE: return "Esc";
     case K_INSERT: return "Insert"; case K_DELETE: return "Delete";

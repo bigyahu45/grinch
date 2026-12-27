@@ -53,7 +53,7 @@ public final class InjectAgent {
             throw new Problem("Grinch ist in diesem Profil schon als Mod installiert. Menütaste: Rechte Shift.");
         String version = minecraftVersion(loaderType, loader);
         if (!"1.21.11".equals(version)) throw new Problem("Grinch braucht Minecraft 1.21.11, hier läuft " + version + ".");
-        if (System.getProperty("grinch.injected") != null) throw new Problem("Grinch läuft in diesem Minecraft schon.");
+        if (System.getProperty("grinch.injected") != null) throw new Problem("Grinch läuft in diesem Minecraft schon. Eine neuere Version lädst du nach einem Neustart von Minecraft.");
 
         Path jar = Path.of(InjectAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         launcherType.getMethod("addToClassPath", Path.class, String[].class).invoke(launcher, jar, new String[0]);

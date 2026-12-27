@@ -5,6 +5,7 @@
 //   key <glfw> <0|1>     a key as the input hook reports it, also held in the game
 //   mouse <0|1|2> <0|1>  the same for a mouse button
 //   rot <yaw> <pitch>    slot <0-8>    open (inventory key)
+//   macros <json>        the player's own macros, as in the profile
 //   end                  one result line: the module's actions, draw calls and toasts
 #include "internal/trace.h"
 #ifdef GRINCH_TRACE
@@ -139,7 +140,7 @@ void run(const std::string& line) {
   }
   else if (op == "log") {
     std::string feet = g.blockNameAt(client().snap().self.pos), al;
-    for (auto& it : client().snap().self.hotbar) feet += "," + it.itemName + "/" + it.display;
+    for (auto& it : client().snap().self.hotbar) feet += "," + it.itemName + "/" + it.display + "x" + std::to_string(it.count);
     for (auto& a : client().aliases) al += " " + a.first + "->" + a.second;
     dlogf("LOG %s | %s | feet=%s |%s", g_case.c_str(), scene().c_str(), feet.c_str(), al.c_str());
   }
@@ -150,6 +151,7 @@ void run(const std::string& line) {
     jobject scr = e->NewObject(inv, e->GetMethodID(inv, "<init>", "(Lnet/minecraft/class_1657;)V"), mc::player());
     e->CallVoidMethod(mc::mc(), e->GetMethodID(m, "method_1507", "(Lnet/minecraft/class_437;)V"), scr);
   }
+  else if (op == "macros") { std::string j; std::getline(in, j); client().macros.load(nlohmann::json::parse(j)); }
   else if (op == "slot") { int s = 0; in >> s; g.setHotbar(s); }
   else if (op == "begin") {
     allOff();

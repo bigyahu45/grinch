@@ -339,7 +339,7 @@ void register_builtin_modules(ModuleManager& mm) {
   Setting::Bool("auto-soup-drop-bowls","Drop bowls",true, "Drop bowls after using a soup"),
   Setting::Float("auto-soup-min-health","Min health",13.0f, 1.0f, 20.0f, 1.0f, 0, "Health threshold to use soups, set to 20 to allow any health value. Default is 13 (7 hearts)")
   }));
-  mm.add(Module("macros", "Macros", "", Category::Utility, Behavior::create("macros"), {
+  mm.add(Module("macros", "Quick items", "Pearl, golden apple, potion and more, one key each", Category::Utility, Behavior::create("macros"), {
   Setting::Key("macros-projectile","Projectile",0, "Key to trigger the projectile macro. Set to none to disable the projectile macro"),
   Setting::Key("macros-pearl","Pearl",0, "Key to trigger the pearl macro. Set to none to disable the pearl macro"),
   Setting::Key("macros-golden-head","Golden head",0, "Key to trigger the golden head macro. Set to none to disable the golden head macro"),

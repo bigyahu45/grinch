@@ -44,8 +44,9 @@ for variant in release debug; do
   manifest+="$variant.file=$file"$'\n'"$variant.sha256=$(sha256sum "$jars/$file" | cut -d' ' -f1)"$'\n'
 done
 mkdir -p "$inject"
-cp "$work/exe/Grinch.exe" "$inject/grinch-$version-windows.exe"
+cp "$work/exe/Grinch.exe" "$inject/Grinch.exe" # always this one name: it updates itself from here
+manifest+="exe.sha256=$(sha256sum "$inject/Grinch.exe" | cut -d' ' -f1)"$'\n'
 printf '%s' "$manifest" > "$jars/latest.properties"
 (cd "$jars" && sha256sum grinch-*.jar > SHA256SUMS.txt)
-(cd "$inject" && sha256sum grinch-*.exe > SHA256SUMS.txt)
+(cd "$inject" && sha256sum Grinch.exe > SHA256SUMS.txt)
 echo "Fertig. Zum Veroeffentlichen: git add -A && git commit -m \"$version\" && git push"

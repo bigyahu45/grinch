@@ -231,6 +231,18 @@ void unchain(Setter set, Window* w, Fun ours, Slot<Fun>& slot) {
   else set(w, current); // somebody else is in front of us: leave them there
 }
 
+// A key event from a macro: straight to the game and the mods below us, never back into Grinch.
+void sendGameKey(int key, bool down) {
+  if (!g_installed || !g_window) return;
+  int mods = 0;
+  auto held = [&](int k) { return client().keyDown(k) || (k == key && down); };
+  if (held(keys::K_LEFT_SHIFT) || held(keys::K_RIGHT_SHIFT)) mods |= MOD_SHIFT;
+  if (held(keys::K_LEFT_CONTROL) || held(keys::K_RIGHT_CONTROL)) mods |= MOD_CONTROL;
+  if (held(keys::K_LEFT_ALT) || held(keys::K_RIGHT_ALT)) mods |= MOD_ALT;
+  if (key >= keys::K_MOUSE_LEFT && key <= keys::K_MOUSE_MIDDLE) g_mouse.forward(g_window, key - keys::K_MOUSE_LEFT, down ? PRESS : 0, mods);
+  else g_key.forward(g_window, key, 0, down ? PRESS : 0, mods);
+}
+
 } // namespace
 
 bool initInputPlatform(void* window) {
@@ -262,12 +274,14 @@ bool installInput(void* window) {
     told = true;
   }
   g_installed = true;
+  client().sendKey = sendGameKey;
   refreshInput(window);
   return true;
 }
 
 void uninstallInput(void* window) {
   if (!g_installed || !window || !api.setKeyCallback) return;
+  client().macros.frame(nowMs(), true, client().snap().self, [](int) { return false; }, sendGameKey); // lets go of everything
   g_installed = false;
   dlogf("input: world left, input released");
   client().setMenuOpen(false);

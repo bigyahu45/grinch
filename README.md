@@ -3,19 +3,19 @@ a minecraft client
 
 ![Menü](bilder/menu.png)
 
-![Menü in Weiß und Rosa](bilder/menu-hell.png)
+![Menü in Weiß](bilder/menu-hell.png)
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.22-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.22-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.23-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.23-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
-  - `grinch-0.22-windows.exe` – lädt Grinch in ein laufendes Minecraft
+  - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.22**
+**Neueste Version: 0.23**
 
-Diagnose: Die Mod schreibt `[Grinch 0.22] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.23] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -86,6 +86,17 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 
 ![Ambience](bilder/ambience.png)
 
+0.23: Menü, eigene Makros und eine EXE, die sich selbst aktualisiert.
+
+- Menü wieder in der Anordnung von 0.20: Kategorien links, Module als eine Liste in der Mitte, Einstellungen rechts. Es sieht jetzt aus wie die Fenster von Minecraft: erhabene Tasten, eingelassene Felder. Die Farbbalken bleiben.
+- Eigene Makros unter Macros: Starttaste, Schritte (Taste drücken, halten, loslassen, Mausklick, warten), Verzögerung als Spanne von–bis, Wiederholen beim Halten. Sie werden im Profil gespeichert.
+- Bedingungen für Makros: läuft nur, wenn bestimmte Items in bestimmten Hotbar-Slots liegen.
+- Makros schicken dem Spiel echte Tastenereignisse, deshalb wirkt jede Taste aus der Steuerung, auch die von anderen Mods. In Kisten, Inventar, Chat und im Grinch-Menü sind sie aus, und gehaltene Tasten werden losgelassen.
+- Die bisherigen festen Makros heißen jetzt „Quick items“.
+- Es gibt nur noch eine `Grinch.exe`. Sie holt beim Start und vor jedem Laden die neueste Version, prüft SHA-256, ersetzt sich selbst und macht weiter. Ohne Internet nimmt sie die Version, die sie enthält.
+
+![Makros](bilder/makros.png)
+
 ## Grinch.exe
 ![Fenster](bilder/exe.png)
 
@@ -94,13 +105,13 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 3. „Grinch laden“ drücken.
 4. In einer Welt Rechte Shift drücken.
 
-Die EXE aktualisiert sich nicht selbst.
+Die EXE aktualisiert sich selbst, beim Start und vor jedem Laden. In einem Minecraft, in dem Grinch schon läuft, gilt die neue Version erst nach dessen Neustart. Die EXEs bis 0.22 können das noch nicht: `Grinch.exe` einmal neu herunterladen.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.
 - Abschalten: `autoUpdate=false` in `config/grinch/updater.properties` der Instanz.
 - Privates Repo: Lese-Token (Fine-grained, nur dieses Repo, nur `Contents: Read-only`) in `~/.config/grinch/github-token` ablegen. Den Token nie ins Repo legen. Ist das Repo öffentlich, ist kein Token nötig.
-- Wer in dieses Repo pushen darf, kann Code auf allen Rechnern ausführen, die Auto-Update nutzen.
+- Wer in dieses Repo pushen darf, kann Code auf allen Rechnern ausführen, die Auto-Update oder `Grinch.exe` nutzen.
 
 ## Neue Version veröffentlichen
 1. `GRINCH_VERSION` in `quellcode/CMakeLists.txt` erhöhen.

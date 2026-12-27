@@ -126,6 +126,7 @@ void Client::handleKey(int glfwKey, bool down, bool gameInput) {
   // game-focused test, so binds fire while playing even with the menu window up.
   if (!gameInput) return;
 
+  macros.pressed(glfwKey);
   // module hotkeys (bindKey set via the menu)
   for (auto& m : mm_.modules)
     if (m->bindKey == glfwKey && m->bindKey) setModuleEnabled(m.get(), !m->enabled.load());
@@ -284,6 +285,10 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
     saveConfig(currentConfig);
   }
 
+  if (sendKey)
+    macros.frame(nowMs(), !worldModulesAvailable_ || !snap_.inGame || snap_.onScreen || menuOpen.load(), snap_.self,
+                 [this](int k) { return k >= keys::K_MOUSE_LEFT && k <= keys::K_MOUSE_MIDDLE ? mouseDown(k - keys::K_MOUSE_LEFT) : keyDown(k); }, sendKey);
+
   aliases.clear(); // Streamer Mode and Name Hider fill it again below
 
   // World modules locked: only the cosmetic HUD draws, nothing reads or touches the world.
@@ -352,6 +357,7 @@ void Client::saveConfig(const std::string& name) {
   nlohmann::json j;
   j["menuKey"] = menuKey;
   j["ui"] = 5;
+  j["macros"] = macros.save();
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   nlohmann::json jm = nlohmann::json::object();
   for (auto& m : mm_.modules) {
@@ -389,6 +395,7 @@ bool Client::loadConfig(const std::string& name) {
   }
   std::lock_guard<std::recursive_mutex> lk(mm_.mtx);
   if (j.contains("menuKey") && j["menuKey"].is_number()) menuKey = j["menuKey"].get<int>();
+  macros.load(j.contains("macros") ? j["macros"] : nlohmann::json());
   if (!j.contains("modules") || !j["modules"].is_object()) return false;
   for (auto& [id, e] : j["modules"].items()) {
     Module* m = mm_.byId(id.c_str());

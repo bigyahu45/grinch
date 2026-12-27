@@ -1,8 +1,10 @@
 // Grinch.exe: the window. Pick a running Minecraft, load Grinch into it (inject.cpp).
 // A list box and a button of Windows, drawn in the colors picked in the menu, so keyboard and screen readers work.
 #include "inject.h"
+#include "update.h"
 #include <windowsx.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -18,9 +20,11 @@ namespace theme = grinch::theme;
 constexpr UINT WM_LOADED = WM_APP + 1; // lParam: Result*, owned by the receiver
 constexpr UINT WM_LOAD = WM_APP + 2;   // posted, so that the button is done with its click before it is disabled
 constexpr int kList = 101, kLoad = 102, // not 1 and 2: those are IDOK and IDCANCEL
-              kWidth = 420, kHeight = 336, kPad = 20, kHead = 46, kRow = 48;
+              kWidth = 420, kHeight = 356, kPad = 20, kHead = 46, kRow = 48;
 
-struct Result { DWORD pid; bool ok; std::wstring text; };
+// next: a newer Grinch.exe to go on with. checked: only looked for updates, nothing was loaded.
+struct Result { DWORD pid; bool ok; std::wstring text; std::wstring next; bool checked = false; };
+constexpr UINT WM_STATUS = WM_APP + 3; // lParam: std::wstring*, owned by the receiver
 constexpr int kBlocks = 27, kFrame = 2; // loading bar; timer id
 constexpr ULONGLONG kLeast = 700, kFill = 350; // ms: long enough to be seen, then the bar fills up
 struct App {
@@ -30,6 +34,8 @@ struct App {
   std::vector<Game> games;
   std::set<DWORD> loaded;
   std::wstring status;
+  bool updated = false;               // started by an update: do not look again
+  DWORD wanted = 0;                   // the game that was being loaded before the update
   bool failed = false, busy = false, closing = false, hot = false;
   bool still = false;                 // Windows: "show animations" is off
   ULONGLONG started = 0, landed = 0;  // loading animation: begin, and when Java had answered
@@ -44,12 +50,17 @@ std::wstring wide(const std::string& s) {
   return w;
 }
 void fill(HDC dc, const RECT& r, uint32_t c) { SetDCBrushColor(dc, rgb(c)); FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH)); }
-void box(HDC dc, RECT r, uint32_t inside, uint32_t edge, int width = 1) {
-  fill(dc, r, edge);
-  InflateRect(&r, -px(width), -px(width));
-  fill(dc, r, inside);
+// raised or sunk, like in the menu
+void block(HDC dc, const RECT& r, uint32_t c, bool raised = true) {
+  const int e = px(2);
+  uint32_t light = theme::mix(c, 0xFFFFFFFF, raised ? 0.22f : 0.12f), dark = theme::mix(c, 0xFF000000, 0.42f);
+  if (!raised) std::swap(light, dark);
+  fill(dc, r, c);
+  fill(dc, { r.left, r.top, r.right, r.top + e }, light);
+  fill(dc, { r.left, r.top, r.left + e, r.bottom }, light);
+  fill(dc, { r.left + e, r.bottom - e, r.right, r.bottom }, dark);
+  fill(dc, { r.right - e, r.top + e, r.right, r.bottom }, dark);
 }
-uint32_t lineColor() { return theme::mix(theme::tint(theme::INK), theme::text(), 0.45f); }
 // The menu keeps its colors in menu.json. Without one: the defaults.
 bool readColors() {
   float hue = theme::kDefaultHue, tone = theme::kDefaultTone;
@@ -98,7 +109,7 @@ void setStatus(const std::wstring& s, bool failed = false) {
 void updateButton() {
   int i = selected();
   bool done = i >= 0 && app.loaded.count(app.games[i].pid);
-  std::wstring label = app.busy ? L"Wird geladen \x2026" : done ? L"Grinch ist geladen" : L"Grinch laden";
+  std::wstring label = app.busy ? L"Bitte warten" : done ? L"Grinch ist geladen" : L"Grinch laden";
   wchar_t now[64];
   GetWindowTextW(app.button, now, 64);
   if (label != now) SetWindowTextW(app.button, label.c_str());
@@ -147,9 +158,8 @@ void refresh() { // once a second; the list is only rebuilt when something chang
   InvalidateRect(app.list, nullptr, TRUE);
   if (pick < 0 || app.games[pick].pid != pid) selectionChanged(); else updateButton();
 }
-void load() {
-  int i = selected();
-  if (i < 0 || app.busy || app.loaded.count(app.games[i].pid)) return;
+// First the newest version, then (with a game) load it. Without a connection the version in here is used.
+void work(const Game* game) {
   app.busy = true;
   BOOL moves = TRUE;
   SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
@@ -157,16 +167,50 @@ void load() {
   app.started = GetTickCount64();
   app.landed = 0;
   SetTimer(app.window, kFrame, 16, nullptr);
-  setStatus(L"Grinch wird in dein Minecraft geladen \x2026");
+  setStatus(app.updated ? L"Grinch wird in dein Minecraft geladen \x2026" : L"Suche nach der neuesten Version \x2026");
   updateButton();
-  std::thread([g = app.games[i], window = app.window] {
-    auto* r = new Result{ g.pid, true, L"" };
+  std::thread([g = game ? *game : Game{}, window = app.window, look = !app.updated] {
+    auto* r = new Result{ g.pid, true, L"", L"", !g.pid };
+    auto say = [&](const std::wstring& s) { PostMessageW(window, WM_STATUS, 0, reinterpret_cast<LPARAM>(new std::wstring(s))); };
+    std::wstring note;
+    if (look) try {
+      const Update u = findUpdate();
+      if (!u.version.empty()) {
+        say(L"Version " + wide(u.version) + L" wird geholt \x2026");
+        r->next = installUpdate(u);
+        PostMessageW(window, WM_LOADED, 0, reinterpret_cast<LPARAM>(r));
+        return;
+      }
+    } catch (const std::exception& e) {
+      note = L" Kein Update m\x00F6glich (" + wide(e.what()) + L").";
+    }
+    if (!g.pid) { r->text = note; PostMessageW(window, WM_LOADED, 0, reinterpret_cast<LPARAM>(r)); return; }
+    say(L"Grinch wird in dein Minecraft geladen \x2026");
     try {
       std::string hooks = inject(g);
       if (hooks.rfind("ohne", 0) == 0) r->text = L" Es fehlt etwas (" + wide(hooks) + L").";
+      r->text += note;
     } catch (const std::exception& e) { r->ok = false; r->text = wide(e.what()); }
     PostMessageW(window, WM_LOADED, 0, reinterpret_cast<LPARAM>(r));
   }).detach();
+}
+void load() {
+  const int i = selected();
+  if (i >= 0 && !app.busy && !app.loaded.count(app.games[i].pid)) work(&app.games[i]);
+}
+// The new version takes over: same place on the screen, and it goes on loading.
+bool handOver(const Result& r) {
+  RECT at{};
+  GetWindowRect(app.window, &at);
+  std::wstring cmd = L"\"" + r.next + L"\" --aktualisiert " + std::to_wstring(r.pid) + L" " + std::to_wstring(at.left) + L" " + std::to_wstring(at.top);
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(r.next.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+  AllowSetForegroundWindow(pi.dwProcessId);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
 }
 
 void paint(HDC dc) {
@@ -180,7 +224,7 @@ void paint(HDC dc) {
   text(dc, app.text, theme::textDim(), area(kPad, 1, right, kHead), wide(GRINCH_VERSION), DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
   text(dc, app.text, theme::textDim(), area(kPad, 60, right, 84), app.games.size() > 1 ? L"W\x00E4hle dein Minecraft" : L"Dein Minecraft", DT_SINGLELINE | DT_VCENTER);
   if (app.games.empty()) {
-    box(dc, listArea(), theme::tint(theme::RAIL), lineColor());
+    block(dc, listArea(), theme::tint(theme::RAIL), false);
     text(dc, app.strong, theme::text(), area(kPad + 12, 102, right - 12, 124), L"Noch kein Minecraft offen", DT_SINGLELINE | DT_VCENTER);
     text(dc, app.text, theme::textDim(), area(kPad + 12, 128, right - 12, 184), L"Starte Minecraft 1.21.11 mit Fabric.\nEs erscheint dann hier von selbst.", DT_WORDBREAK);
   }
@@ -198,10 +242,10 @@ void drawRow(const DRAWITEMSTRUCT& d) {
   RECT r{ 0, 0, d.rcItem.right - d.rcItem.left, d.rcItem.bottom - d.rcItem.top };
   HBITMAP bmp = CreateCompatibleBitmap(d.hDC, r.right, r.bottom);
   HGDIOBJ oldBmp = SelectObject(dc, bmp), oldFont = GetCurrentObject(dc, OBJ_FONT);
-  // the picked one is inverted, like in the menu
   bool on = d.itemState & ODS_SELECTED, focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
-  const uint32_t back = on ? theme::text() : theme::tint(theme::RAIL), front = on ? theme::tint(theme::INK) : theme::text();
-  if (focus) box(dc, r, back, theme::accent(), 3); else fill(dc, r, back);
+  const uint32_t back = theme::tint(on ? theme::RAISED : theme::RAIL), front = theme::text();
+  if (on) block(dc, r, back); else fill(dc, r, back);
+  if (focus) { SetDCBrushColor(dc, rgb(theme::accentText())); FrameRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH)); }
   bool done = app.loaded.count(g.pid);
   const int side = done ? px(84) : px(12);
   text(dc, app.strong, front, { px(12), px(5), r.right - side, px(26) }, g.title.empty() ? L"Minecraft" : g.title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -226,7 +270,7 @@ float blockLight(int i, ULONGLONG now) {
   return behind < 0.f || behind > 10.f ? 0.f : 1.f - behind / 10.f;
 }
 void drawBar(HDC dc, RECT r) {
-  box(dc, r, theme::tint(theme::RAIL), lineColor());
+  block(dc, r, theme::tint(theme::RAIL), false);
   InflateRect(&r, -px(5), -px(5));
   const ULONGLONG now = GetTickCount64();
   const int gap = px(3), w = r.right - r.left + gap;
@@ -248,7 +292,8 @@ void drawButton(const DRAWITEMSTRUCT& d) {
   }
   bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
   const uint32_t back = off ? theme::tint(theme::RAIL) : down ? theme::mix(theme::accent(), 0xFF000000, 0.15f) : app.hot ? theme::mix(theme::accent(), 0xFFFFFFFF, 0.35f) : theme::accent();
-  box(d.hDC, d.rcItem, back, off || !focus ? lineColor() : theme::text(), focus && !off ? 2 : 1);
+  block(d.hDC, d.rcItem, back, !off && !down);
+  if (focus && !off) { SetDCBrushColor(d.hDC, rgb(theme::text())); FrameRect(d.hDC, &d.rcItem, (HBRUSH)GetStockObject(DC_BRUSH)); }
   wchar_t label[64];
   GetWindowTextW(d.hwndItem, label, 64);
   HGDIOBJ old = GetCurrentObject(d.hDC, OBJ_FONT);
@@ -288,6 +333,16 @@ void finished() {
   KillTimer(app.window, kFrame);
   std::unique_ptr<Result> r = std::move(app.result);
   app.busy = false;
+  if (!r->next.empty()) {
+    if (handOver(*r)) { DestroyWindow(app.window); return; }
+    r->ok = false;
+    r->text = L"Die neue Version ist gespeichert, startet aber nicht. \x00D6" L"ffne Grinch.exe noch einmal.";
+  }
+  if (r->checked && r->ok) {
+    setStatus(r->text.empty() ? L"Du hast die neueste Version." : r->text.substr(1));
+    InvalidateRect(app.window, nullptr, FALSE);
+    return updateButton();
+  }
   if (r->ok) app.loaded.insert(r->pid);
   setStatus(r->ok ? L"Fertig. Dr\x00FC" L"ck in einer Welt Rechte Shift, dann \x00F6" L"ffnet sich das Men\x00FC. Dieses Fenster kannst du schlie\x00DF" L"en." + r->text : r->text, !r->ok);
   InvalidateRect(app.list, nullptr, FALSE);
@@ -323,6 +378,11 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     case DM_GETDEFID: return MAKELRESULT(kLoad, DC_HASDEFID); // Enter
     case WM_LOAD: load(); return 0;
+    case WM_STATUS: {
+      std::unique_ptr<std::wstring> s(reinterpret_cast<std::wstring*>(lp));
+      if (app.busy) setStatus(*s);
+      return 0;
+    }
     case WM_LOADED: {
       app.result.reset(reinterpret_cast<Result*>(lp));
       if (app.closing) DestroyWindow(w); // otherwise nextFrame shows it
@@ -368,6 +428,16 @@ LRESULT CALLBACK onWindow(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+  int argc = 0, atX = CW_USEDEFAULT, atY = CW_USEDEFAULT;
+  if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+    if (argc == 5 && !wcscmp(argv[1], L"--aktualisiert")) {
+      app.updated = true;
+      app.wanted = wcstoul(argv[2], nullptr, 10);
+      atX = _wtoi(argv[3]); atY = _wtoi(argv[4]);
+    }
+    LocalFree(argv);
+  }
+  std::thread(cleanUpdate).detach();
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   DWORD n;
   AddFontMemResourceEx((void*)kSchibstedRegular, kSchibstedRegularSize, nullptr, &n);
@@ -382,7 +452,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   c.lpszClassName = L"GrinchLoader";
   RegisterClassExW(&c);
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-  HWND w = CreateWindowExW(WS_EX_CONTROLPARENT, c.lpszClassName, L"Grinch", style, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, inst, nullptr);
+  HWND w = CreateWindowExW(WS_EX_CONTROLPARENT, c.lpszClassName, L"Grinch", style, atX, atY, 100, 100, nullptr, nullptr, inst, nullptr);
   if (!w) return 1;
   readColors();
   titleBar();
@@ -394,6 +464,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   refresh();
   ShowWindow(w, show);
   SetFocus(app.games.empty() ? w : app.button);
+  if (!app.updated) work(nullptr);
+  else {
+    for (size_t i = 0; app.wanted && i < app.games.size(); i++) if (app.games[i].pid == app.wanted) ListBox_SetCurSel(app.list, (int)i);
+    updateButton();
+    if (const int i = selected(); app.wanted && i >= 0 && app.games[i].pid == app.wanted) work(&app.games[i]);
+    else setStatus(L"Grinch ist jetzt Version " + wide(GRINCH_VERSION) + L".");
+    app.updated = false; // from now on every loading looks again
+  }
   for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;)
     if (!IsDialogMessageW(w, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
   return 0;

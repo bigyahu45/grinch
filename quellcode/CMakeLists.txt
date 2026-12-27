@@ -10,7 +10,7 @@ if(CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_TRY_COMPILE_CONFIGURATION)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
 endif()
 project(GRINCH LANGUAGES C CXX)
-set(GRINCH_VERSION "0.22")
+set(GRINCH_VERSION "0.23")
 
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   message(FATAL_ERROR "This Grinch port targets Linux x86_64 (Omarchy / Arch Linux).")
@@ -35,6 +35,7 @@ add_library(grinch_core STATIC
   core/module_defs_port.cpp
   core/module_defs_activity.cpp
   core/client.cpp
+  core/macros.cpp
   modules/helpers.cpp
   modules/managers.cpp
   modules/combat.cpp
@@ -82,6 +83,14 @@ if (BUILD_TESTING)
   add_executable(grinch_mace_damage_tests tests/mace_damage_tests.cpp)
   target_link_libraries(grinch_mace_damage_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" ${CMAKE_DL_LIBS})
   add_test(NAME mace_damage COMMAND grinch_mace_damage_tests)
+  add_executable(grinch_manifest_tests tests/manifest_tests.cpp)
+  target_include_directories(grinch_manifest_tests PRIVATE ${CMAKE_SOURCE_DIR})
+  add_test(NAME exe_manifest COMMAND grinch_manifest_tests)
+  add_executable(grinch_macro_tests tests/macro_tests.cpp)
+  target_link_libraries(grinch_macro_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" ${CMAKE_DL_LIBS})
+  add_test(NAME macros COMMAND grinch_macro_tests)
+  set_tests_properties(macros PROPERTIES
+    ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/macro-test-profile")
   add_executable(grinch_auto_drain_tests tests/auto_drain_tests.cpp)
   target_link_libraries(grinch_auto_drain_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" ${CMAKE_DL_LIBS})
   add_test(NAME auto_drain COMMAND grinch_auto_drain_tests)

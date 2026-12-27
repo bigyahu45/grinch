@@ -12,6 +12,7 @@
 #pragma once
 #include "core/module.h"
 #include "core/game.h"
+#include "core/macros.h"
 #include "core/behaviors.h"
 #include "core/friends.h"
 #include "core/theme.h"
@@ -54,6 +55,10 @@ public:
   void setSnapshotProvider(std::function<void(GameSnapshot&)> p) { snapProvider = std::move(p); }
   // Called when the menu opens/closes (internal: release/grab the game cursor). Runs on render thread.
   std::function<void(bool open)> onMenuToggled;
+
+  // ---- the player's own macros (render thread; saved with the profile) ----
+  Macros macros;
+  std::function<void(int key, bool down)> sendKey; // installed with the input hook: a real key event for the game
 
   // ---- menu state ----
   std::atomic<bool> menuOpen{false};
