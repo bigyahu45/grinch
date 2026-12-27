@@ -121,7 +121,8 @@ struct TimerB : Behavior {
     int fk = m.kval("timer-freeze-key");
     if (fk && freezeKey_.held(fk)) { apply(game, 0.05f); return; } // freeze the world
     bool ok = true;
-    if (m.bval("timer-require-movement") && snap.self.velocity.length() < 0.05f) ok = false;
+    const Vec3& v = snap.self.velocity; // y is never 0, not even standing on the ground
+    if (m.bval("timer-require-movement") && v.x * v.x + v.z * v.z < 0.05f * 0.05f && std::fabs(v.y) < 0.1f) ok = false;
     if (m.bval("timer-require-fall") && snap.self.velocity.y > -0.08f) ok = false;
     if (m.bval("timer-require-damage") && snap.self.hurtTime == 0) ok = false;
     if (m.bval("timer-require-lag") && !fakeLagging()) ok = false;

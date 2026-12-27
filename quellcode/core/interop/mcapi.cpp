@@ -112,7 +112,7 @@ DECL_M(Trm, setTickRate); DECL_M(Trm, tickrate);
 DECL_M(Amap, getInstance); DECL_M(Ainst, setBaseValue); DECL_M(Ainst, getBaseValue); DECL_M(Ainst, getValue);
 DECL_M(Cc, clearMessages);
 DECL_M(Gui, getChat); DECL_M(Gui, getGuiTicks);
-DECL_M(Scr, onClose);
+DECL_M(Scr, onClose); DECL_F(Dtt, msPerTick);
 DECL_M(Acm, getSlot);
 DECL_M(Slot, hasItem); DECL_M(Slot, getItem);
 DECL_M(Sb, addPlayerTeam); DECL_M(Sb, addPlayerToTeam); DECL_M(Sb, getPlayerTeam); DECL_M(Sb, getPlayersTeam); DECL_M(Sb, removePlayerFromTeam);
@@ -370,7 +370,7 @@ bool init() {
   BIND_M(Amap, getInstance); BIND_M(Ainst, setBaseValue); BIND_M(Ainst, getBaseValue); BIND_M(Ainst, getValue);
   BIND_M(Cc, clearMessages);
   BIND_M(Gui, getChat); BIND_M(Gui, getGuiTicks);
-  BIND_M(Scr, onClose);
+  BIND_M(Scr, onClose); BIND_F(Dtt, msPerTick);
   BIND_M(Acm, getSlot);
   BIND_M(Slot, hasItem); BIND_M(Slot, getItem);
   BIND_M(Sb, addPlayerTeam); BIND_M(Sb, addPlayerToTeam); BIND_M(Sb, getPlayerTeam); BIND_M(Sb, getPlayersTeam); BIND_M(Sb, removePlayerFromTeam);
@@ -1592,6 +1592,10 @@ void InternalGame::closeScreen() {
 void InternalGame::setTimer(float rate) {
   JNIEnv* e = jvm::env;
   jobject srv = mc::server();
+  // our own ticks: the game slows down with the server's rate, but never runs faster than 20 on its own
+  jobject m = mc::mc();
+  jobject dt = m && rate > 0.f && (srv || rate == 1.f) ? e->GetObjectField(m, F::F_Mc_deltaTracker) : nullptr;
+  if (dt) e->SetFloatField(dt, F::F_Dtt_msPerTick, 50.f / rate);
   if (!srv) return;
   jobject trm = e->GetObjectField(srv, F::F_Ms_tickRateManager);
   if (e->ExceptionCheck()) e->ExceptionClear();
