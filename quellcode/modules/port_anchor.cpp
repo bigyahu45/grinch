@@ -430,14 +430,14 @@ struct AutoAnchorB : Behavior {
       if (!step_.elapsed(rangeMs(m, "auto-anchor-place-delay"))) return;
       if (m.bval("auto-anchor-only-existing")) { // reuse an anchor already at their feet
         for (auto& c : ringCells(t->pos, 1))
-          if (anchorAt(g, c)) { anchor_ = c; phase_ = Charge; step_.reset(); return; }
+          if (anchorAt(g, c) && inUseReach(s, c)) { anchor_ = c; phase_ = Charge; step_.reset(); return; }
         return;
       }
       // pick the adjacent cell with the best damage / self-damage trade
       Vec3 best{}; float bestDmg = -1.f;
       for (auto& c : ringCells(t->pos, 1)) {
         PlaceTarget tmp;
-        if (!airAt(g, c) || cellHasPlayer(s, c) || !placeVia(g, c, tmp)) continue;
+        if (!airAt(g, c) || cellHasPlayer(s, c) || !inUseReach(s, c) || !placeVia(g, c, tmp)) continue;
         Vec3 ctr(c.x + .5f, c.y + .5f, c.z + .5f);
         float dmg = blastDamage(g, s, ctr, kPowerAnchor, blastTarget(*t));
         float self = blastDamage(g, s, ctr, kPowerAnchor, blastSelf(s));
@@ -515,6 +515,8 @@ struct AutoAnchorB : Behavior {
                                   blastSelf(s));
       if (m.bval("auto-anchor-anti-suicide") && self >= s.self.health + s.self.absorption) return;
       if (t->hurtTime > 0) return; // damage tick
+      if (!inUseReach(s, anchor_)) { phase_ = Idle; return; }
+      if (!handForExplode(g, s, this)) return; // Swap Back off leaves the glowstone in hand
       useOnTop(g, anchor_);
       markExploded(anchor_);
       phase_ = Idle; step_.reset();
@@ -816,6 +818,7 @@ struct AnchorPearlCatchB : Behavior {
       { int as = anchorState(g, anchor_); if (as < 0) return; /* not answered yet: retry */ if (!as) { phase_ = Idle; pearl_ = 0; return; } }
       float self = blastDamage(g, s, Vec3(anchor_.x + .5f, anchor_.y + .5f, anchor_.z + .5f), kPowerAnchor, blastSelf(s));
       if (m.bval("anchor-pearl-catch-anti-suicide") && self >= s.self.health) return;
+      if (!handForExplode(g, s, this)) return; // Swap Back off leaves the glowstone in hand
       useOnTop(g, anchor_);
       markExploded(anchor_);
       phase_ = Idle; pearl_ = 0;
