@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.24-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.24-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.25-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.25-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.24**
+**Neueste Version: 0.25**
 
-Diagnose: Die Mod schreibt `[Grinch 0.24] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.25] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -101,6 +101,18 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 
 - Menü und `Grinch.exe` sind flach und fein: Haarlinien statt 3D-Kanten, schmale Regler, kleine Kästchen mit Haken. Farbe gibt es nur dort, wo etwas an ist. Anordnung und Farbbalken bleiben.
 - `Grinch.exe` hat einen zweiten Knopf: „Neueste Mod-Datei (.jar) herunterladen“. Er holt die neueste Mod, prüft SHA-256, legt sie in den Ordner Downloads und zeigt sie im Explorer.
+
+0.25: Großer Test aller Module, rund 100 Fehler behoben.
+
+- Alle 141 Module einzeln im Einzelspieler geprüft und rund 100 Fehler behoben. 78 Einstellungen, die nichts taten, wirken jetzt.
+- Leere Hand: Grinch hielt das zuletzt benutzte Item für gehalten, „Weapon Only“ schlug deshalb mit der Faust zu.
+- Kisten, die Grinch schließt, schließt jetzt auch der Server. Vorher ignorierte er danach Klicks im Inventar.
+- Combat: Anchor Exploder sprengt nicht, wenn es dich töten würde. Aim Assist zielt nicht durch Wände. Instant Crossbow, Breach Swap, Cart Aura, Cart Pearl Catch, Mace Pot, Auto Elytra und viele andere tun, was sie beschreiben.
+- Visual: Radar war gespiegelt, Trajectories zeigte eine falsche Bahn, Name Tags saßen daneben. Full Bright, XRay und Render Optimizer stören sich nicht mehr und lassen deine Helligkeit in Ruhe.
+- Movement und Utility: Timer, Fast Break, Block-in, Auto Totem, Auto Armor, Auto Item, Chest Stealer und andere repariert. Options überschreibt deine Grafikeinstellungen nicht mehr.
+- Menü: Profile mit Sonderzeichen lassen sich laden, beim Wechsel geht nichts verloren. Regler mit kleinem Bereich haben Nachkommastellen. Nach dem Schließen läuft die Figur nicht mehr weiter.
+- `Grinch.exe` öffnet sich nach einem Update auch dann sichtbar, wenn sie minimiert war.
+- Anders als vorher: Reach greift seltener, weil „Chance“ (ab Werk 60) jetzt zählt. No Miss Delay schluckt Klicks ins Leere, statt das Angriffstempo zu erhöhen. Player ESP zeigt ab Werk auch Items und Kristalle.
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)
