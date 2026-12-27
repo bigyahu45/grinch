@@ -145,7 +145,6 @@ struct FakeLagB : Behavior {
   bool lagging_ = false;
   uint64_t lagStartMs_ = 0;
   uint64_t holdUntilMs_ = 0;
-  uint64_t ticksLagged_ = 0;
   uint64_t lastFlush_ = 0;
   float prevDist_ = 1e9f;
   std::vector<Vec3> crumbs_;
@@ -209,8 +208,7 @@ struct FakeLagB : Behavior {
     if (m.bval("fake-lag-flush-on-damage") && snap.self.hurtTime > 0) want = false;
 
     // tick limit
-    if (lagging_) ticksLagged_++;
-    if (ticksLagged_ > (uint64_t)m.fval("fake-lag-limit")) { want = false; ticksLagged_ = 0; }
+    if (lagging_ && now - lagStartMs_ > (uint64_t)m.fval("fake-lag-limit") * 50) want = false;
 
     // range-based holds are capped by a rolled [Range Choke min, max] window
     if (mode == "Proximity" && lagging_) {
@@ -231,6 +229,7 @@ struct FakeLagB : Behavior {
     setLag(game, want);
 
     // breadcrumbs
+    if (!lagging_ && now - lagStartMs_ > 1500) crumbs_.clear(); // the lag is over
     if (m.bval("fake-lag-breadcrumbs") && lagging_) {
       if ((lastCrumbPos_ - snap.self.pos).length() > 0.8f) {
         crumbs_.push_back(snap.self.pos);
@@ -243,7 +242,7 @@ struct FakeLagB : Behavior {
     if (Game* g = client().game()) { g->holdFakeLag(false); }
     lagging_ = false;
     toggleState_ = false;
-    ticksLagged_ = 0;
+    crumbs_.clear();
     setFakeLagging(false);
   }
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
