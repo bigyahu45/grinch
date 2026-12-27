@@ -1171,10 +1171,7 @@ struct FireballsB : Behavior {
       bool on = w2s(snap, e.pos, sp);
       if (!on || sp.x < 0 || sp.y < 0 || sp.x > snap.windowW || sp.y > snap.windowH) {
         // off screen: clamp the marker to the screen edge, pointing outward
-        Vec2 dir = on ? (sp - c) : Vec2(sp.x - c.x, sp.y - c.y);
-        if (dir.length() < 0.01f) dir = Vec2(0, -1);
-        dir = dir.normalized();
-        sp = c + dir * (std::min(c.x, c.y) * 0.85f);
+        sp = c + snap.camera().towards(e.pos) * (std::min(c.x, c.y) * 0.85f);
       }
       float s = (10.f + scale * 14.f);
       if (arrow) {
@@ -1190,6 +1187,7 @@ struct FireballsB : Behavior {
         dl.circleFilled(sp, s * 0.5f, withAlpha(col, 0x50), col, 20);
       }
       if (m.bval("fireballs-warning-text") && incoming && d < 12.f) {
+        dl.text(Vec2(sp.x - 23.f, sp.y - s - 15.f), "Fireball!", 0xA0000000u, 15.f);
         dl.text(Vec2(sp.x - 24.f, sp.y - s - 16.f), "Fireball!", col, 15.f);
       }
     }

@@ -246,7 +246,7 @@ void register_builtin_modules(ModuleManager& mm) {
   }));
   mm.add(Module("fireballs", "Fireballs", "", Category::Visual, Behavior::create("fireballs"), {
   Setting::Enum("fireballs-mode","Mode",{"Arrow","Indicator"}, 0, "Style of arrows to render"),
-  Setting::Bool("fireballs-warning-text","Warning text",true, "Render tracers for invisible players"),
+  Setting::Bool("fireballs-warning-text","Warning text",true, "Write a warning at a fireball that flies towards you"),
   Setting::Color("fireballs-color","Color",0xFFFF0000u, "Color of the arrows and text"),
   Setting::Float("fireballs-scale","Scale",0.0f, 0.0f, 2.0f, 0.1f, 1, "Scale of the arrows")
   }));
