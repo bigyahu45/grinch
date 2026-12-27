@@ -1582,8 +1582,11 @@ void InternalGame::setHotbar(int idx) {
 }
 void InternalGame::closeScreen() {
   jobject m = mc::mc();
-  if (!m) return;
-  jvm::env->CallVoidMethod(m, F::M_Mc_setScreen, (jobject)nullptr);
+  jobject scr = m ? jvm::env->GetObjectField(m, F::F_Mc_screen) : nullptr;
+  if (!scr) return;
+  // what Esc does: setScreen(null) alone left a chest open on the server, which then ignored
+  // every click in our own inventory
+  jvm::env->CallVoidMethod(scr, F::M_Scr_onClose);
   if (jvm::env->ExceptionCheck()) jvm::env->ExceptionClear();
 }
 void InternalGame::setTimer(float rate) {
