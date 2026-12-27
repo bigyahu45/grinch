@@ -746,29 +746,24 @@ namespace {
 struct KeyWindChargeB : Behavior {
   Timer step_;
   Swapper swap_;
-  int invSlot_ = -1;
   void onEnable(Module&) override { step_.reset(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
     if (!step_.elapsed(rangeMs(m, "key-wind-charge-delay"))) return;
     bool silent = m.enumVal("key-wind-charge-mode") == "Silent";
-    if (silent) {
-      int inv = invFind(s.self, "wind_charge");
-      if (inv >= 0) {
-        invSlot_ = inv;
-        g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
-      } else if (!holdingLike(s.self, "wind_charge")) {
-        m.setEnabled(false);
-        return;
-      }
-    } else if (hotbarFind(s.self, "wind_charge") < 0 && !holdingLike(s.self, "wind_charge")) {
+    bool hotbar = hotbarFind(s.self, "wind_charge") >= 0 || holdingLike(s.self, "wind_charge");
+    int inv = silent && !hotbar && !s.onScreen ? invFind(s.self, "wind_charge") : -1; // Silent also takes one out of the inventory
+    if (inv >= 0) {
+      g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
+    } else if (!hotbar) {
       m.setEnabled(false);
       return;
     } else if (!swap_.swapTo(g, s.self, "wind_charge") && !holdingLike(s.self, "wind_charge")) return; // retry
     rot::snap(s.self.yaw, 80.f); // at the feet
     g.useItem();
-    if (silent && invSlot_ >= 0) g.clickSlot(invSlot_, s.self.hotbarIndex, "SWAP");
+    if (silent) rot::snap(s.self.yaw, s.self.pitch); // the camera never moved
+    if (inv >= 0) g.clickSlot(inv, s.self.hotbarIndex, "SWAP");
     else swap_.back(g, s.self);
     m.setEnabled(false);
   }
