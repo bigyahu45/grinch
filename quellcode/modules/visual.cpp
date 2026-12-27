@@ -1205,7 +1205,9 @@ struct ItemEspB : Behavior {
     if (m.bval("item-esp-gold-ingots") && contains(name, "gold_ingot")) return true;
     if (m.bval("item-esp-iron-ingots") && contains(name, "iron_ingot")) return true;
     if (m.bval("item-esp-golden-apples") && contains(name, "golden_apple")) return true;
-    if (m.bval("item-esp-weapons") && (contains(name, "sword") || contains(name, "axe"))) return true;
+    if (m.bval("item-esp-weapons") && !contains(name, "pickaxe"))
+      for (const char* w : {"sword", "axe", "mace", "trident", "spear", "bow"})
+        if (contains(name, w) && !contains(name, "bowl")) return true;
     return false;
   }
   void draw2D(Module& m, const GameSnapshot& snap, DrawList& dl) override {
@@ -1220,8 +1222,8 @@ struct ItemEspB : Behavior {
       if (e.dead) continue;
       if (!wantItem(m, e.itemId)) continue;
       if (snap.self.pos.distTo(e.pos) > maxDist || shown++ >= (int)m.fval("item-esp-limit")) continue;
-      Box3 b{Vec3(e.pos.x - 0.2f, e.pos.y - 0.2f, e.pos.z - 0.2f),
-             Vec3(e.pos.x + 0.2f, e.pos.y + 0.2f, e.pos.z + 0.2f)};
+      Box3 b{Vec3(e.pos.x - 0.2f, e.pos.y + 0.1f, e.pos.z - 0.2f), // the game lets the item float above its feet
+             Vec3(e.pos.x + 0.2f, e.pos.y + 0.6f, e.pos.z + 0.2f)};
       Vec2 tl, br;
       if (!projBox(snap, b, tl, br)) continue;
       if (fill) dl.rectFilled(tl, br, withAlpha(col, 0x30), 2.f);
