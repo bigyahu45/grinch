@@ -309,6 +309,14 @@ struct AutoElytraB : Behavior {
   Timer step_;
   uint64_t startedAt_ = 0, spaceNext_ = 0;
   KeyEdge space_;
+  uint64_t rocketAt_ = 0; // last rocket we fired
+  // one rocket at a time: ours pushes for about a second
+  bool boosting(const GameSnapshot& s) const {
+    if (nowMs() - rocketAt_ < 400) return true; // may not be spawned on our side yet
+    for (auto& e : s.entities)
+      if (contains(e.typeName, "firework_rocket") && distTo(s, e) < 4.f) return true;
+    return false;
+  }
 
   void onEnable(Module& m) override { triedEquip_ = false; gliding_ = false; armed_ = false; startedAt_ = 0; spaceNext_ = 0; (void)m; }
   void onDisable(Module& m) override { triedEquip_ = false; gliding_ = false; (void)m; }
@@ -352,11 +360,12 @@ struct AutoElytraB : Behavior {
     // 3) firework boost while gliding (airborne, not climbing).
     bool airborne = !s.self.onGround;
     if (!airborne && nowMs() - startedAt_ > 300) { gliding_ = false; return; } // landed: ready for the next jump
-    if (m.bval("auto-elytra-firework") && airborne && step_.elapsed(rangeMs(m, "auto-elytra-delay"))) {
+    if (m.bval("auto-elytra-firework") && airborne && !boosting(s) && step_.elapsed(rangeMs(m, "auto-elytra-delay"))) {
       Swapper fw;
       if (fw.swapTo(g, s.self, "firework")) {
         g.useItem();
         fw.back(g, s.self);
+        rocketAt_ = nowMs();
         step_.reset();
       }
     }
@@ -367,6 +376,7 @@ struct AutoElytraB : Behavior {
       if (fw.swapTo(g, s.self, "firework")) {
         g.useItem();
         fw.back(g, s.self);
+        rocketAt_ = nowMs();
         spaceNext_ = nowMs() + rangeMs(m, "auto-elytra-space-cooldown");
       }
     }
