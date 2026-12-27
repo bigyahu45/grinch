@@ -385,32 +385,39 @@ struct TrajectoriesB : Behavior {
   uint64_t pullStartMs_ = 0;
   bool pulling_ = false;
 
+  static Vec3 lobbed(float yaw, float pitch) { // the game tilts only the upward part, then normalizes
+    Vec3 d = mcLookDir(yaw, pitch);
+    d.y = mcLookDir(yaw, pitch - 20.f).y;
+    return d.normalized();
+  }
+
   struct Sim { Vec3 pos, vel; };
   // Step a projectile one tick; returns false when it hit something.
-  bool step(const GameSnapshot& snap, Sim& s, float gravity, float drag, Vec3* hitEnt) {
-    Vec3 prev = s.pos;
-    s.pos = s.pos + s.vel;
-    s.vel.y -= gravity;
-    s.vel = s.vel * drag;
-    // entity hit?
-    for (auto& e : snap.entities) {
-      if (e.kind != EntKind::Player || e.dead || !isEnemyOf(snap, e, true)) continue;
-      Box3 b = entBox(e, 0.1f);
-      if (s.pos.x >= b.mn.x && s.pos.x <= b.mx.x && s.pos.y >= b.mn.y && s.pos.y <= b.mx.y &&
-          s.pos.z >= b.mn.z && s.pos.z <= b.mx.z) {
-        if (hitEnt) *hitEnt = e.pos;
-        return false;
+  bool step(const GameSnapshot& snap, Sim& s, float gravity, float drag, bool thrown, Vec3* hitEnt) {
+    const Vec3 from = s.pos;
+    projectileTick(s.pos, s.vel, gravity, drag, thrown);
+    const Vec3 way = s.pos - from;
+    Game* g = client().game();
+    // an arrow flies 3 blocks a tick: look at the way there too, not only at where it ends
+    const int n = std::max(1, std::min(24, (int)std::ceil(way.length() / 0.25f)));
+    for (int i = 1; i <= n; i++) {
+      const Vec3 at = from + way * ((float)i / (float)n);
+      for (auto& e : snap.entities) {
+        if (e.kind == EntKind::Player ? !isEnemyOf(snap, e, true) : (e.dead || (e.kind != EntKind::Hostile && e.kind != EntKind::Passive))) continue;
+        Box3 b = entBox(e, 0.1f);
+        if (at.x >= b.mn.x && at.x <= b.mx.x && at.y >= b.mn.y && at.y <= b.mx.y && at.z >= b.mn.z && at.z <= b.mx.z) {
+          if (hitEnt) *hitEnt = at;
+          s.pos = at;
+          return false;
+        }
       }
-    }
-    (void)prev;
-    if (Game* g = client().game()) {
-      if (g->blockAt(s.pos)) return false;
+      if (g && g->blockAt(at)) { s.pos = at; return false; }
     }
     return true;
   }
 
   void drawArc(Module& m, const GameSnapshot& snap, DrawList& dl, const Sim& start,
-               float gravity, float drag, bool isBow) {
+               float gravity, float drag, bool thrown, bool isBow) {
     Sim s = start;
     std::vector<Vec2> pts;
     Vec2 hitEntScr; bool hitEnt = false;
@@ -418,7 +425,7 @@ struct TrajectoriesB : Behavior {
     int maxTicks = 120;
     for (int t = 0; t < maxTicks && (int)pts.size() < 200; t++) {
       Vec3 entHit;
-      bool live = step(snap, s, gravity, drag, &entHit);
+      bool live = step(snap, s, gravity, drag, thrown, &entHit);
       Vec2 sp;
       if (w2s(snap, s.pos, sp)) pts.push_back(sp);
       if (!live) {
@@ -462,25 +469,34 @@ struct TrajectoriesB : Behavior {
     if (usingBow && !pulling_) { pulling_ = true; pullStartMs_ = nowMs(); }
     if (!usingBow) pulling_ = false;
 
-    if (holding && (usingBow || m.bval("trajectories-always-show-bow"))) {
-      float power = 1.f;
-      if (usingBow) power = std::min(1.f, (nowMs() - pullStartMs_) / 1000.f);
-      if (power > 0.05f) {
-        Sim s{snap.self.eye, look * (3.f * power)};
-        drawArc(m, snap, dl, s, 0.05f, 0.99f, true);
+    const std::string& held = snap.self.heldName;
+    const bool crossbow = contains(held, "crossbow");
+    // Render: which of the held items get a path
+    const std::string only = m.enumVal("trajectories-render");
+    const bool bowsOk = only == "All" || only == "Bows" || only == (crossbow ? "Crossbow" : "Bow");
+    const bool pearlOk = only == "All" || only == "Pearl", restOk = only == "All";
+    const Vec3 from = snap.self.eye - Vec3(0, 0.1f, 0); // where the game lets go of it
+
+    if (holding) {
+      if (bowsOk && (usingBow || m.bval("trajectories-always-show-bow"))) {
+        float power = usingBow && !crossbow ? bowPower((nowMs() - pullStartMs_) / 50.f) : 1.f;
+        if (power >= 0.1f) // less and the bow does not shoot
+          drawArc(m, snap, dl, Sim{from, look * ((crossbow ? 3.15f : 3.f) * power)}, 0.05f, 0.99f, false, true);
       }
-    } else if (contains(snap.self.heldName, "ender_pearl")) {
-      Sim s{snap.self.eye, look * 1.5f};
-      drawArc(m, snap, dl, s, 0.03f, 0.99f, false);
-    } else if (contains(snap.self.heldName, "snowball") || contains(snap.self.heldName, "egg")) {
-      Sim s{snap.self.eye, look * 1.5f};
-      drawArc(m, snap, dl, s, 0.03f, 0.99f, false);
-    } else if (contains(snap.self.heldName, "potion")) {
-      Sim s{snap.self.eye, look * 0.5f};
-      drawArc(m, snap, dl, s, 0.05f, 0.99f, false);
-    } else if (contains(snap.self.heldName, "fire_charge")) {
-      Sim s{snap.self.eye, look * 1.1f};
-      drawArc(m, snap, dl, s, 0.f, 1.f, false);
+    } else if (contains(held, "ender_pearl")) {
+      if (pearlOk) drawArc(m, snap, dl, Sim{from, look * 1.5f}, 0.03f, 0.99f, true, false);
+    } else if (!restOk) {
+    } else if (contains(held, "snowball") || (contains(held, "egg") && !contains(held, "spawn_egg"))) {
+      drawArc(m, snap, dl, Sim{from, look * 1.5f}, 0.03f, 0.99f, true, false);
+    } else if (contains(held, "splash_potion") || contains(held, "lingering_potion")) { // thrown 20 degrees above the crosshair
+      Vec3 up = lobbed(snap.self.yaw, snap.self.pitch);
+      drawArc(m, snap, dl, Sim{from, up * 0.5f}, 0.05f, 0.99f, true, false);
+    } else if (contains(held, "experience_bottle")) {
+      drawArc(m, snap, dl, Sim{from, lobbed(snap.self.yaw, snap.self.pitch) * 0.7f}, 0.07f, 0.99f, true, false);
+    } else if (contains(held, "trident")) {
+      if (snap.self.usingItem) drawArc(m, snap, dl, Sim{from, look * 2.5f}, 0.05f, 0.99f, false, false);
+    } else if (contains(held, "fire_charge")) {
+      drawArc(m, snap, dl, Sim{from, look * 1.1f}, 0.f, 1.f, false, false);
     }
 
     // in-flight projectiles
@@ -493,8 +509,9 @@ struct TrajectoriesB : Behavior {
       if (!arrow && !fireball) continue;
       Vec3 vel = e.pos - e.prevPos;
       if (vel.length() < 0.01f) continue;
-      Sim s{e.pos, vel * 20.f}; // per-frame -> per-tick velocity
-      drawArc(m, snap, dl, s, arrow ? 0.05f : 0.f, 0.99f, false);
+      // that was the last tick's way: slow it down once and go on from here
+      if (arrow) { vel = vel * 0.99f; vel.y -= 0.05f; }
+      drawArc(m, snap, dl, Sim{e.pos, vel}, arrow ? 0.05f : 0.f, arrow ? 0.99f : 1.f, false, false);
     }
   }
 };

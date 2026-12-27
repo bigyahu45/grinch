@@ -176,7 +176,7 @@ bool holdingTool(const GameSnapshot& s) {
   const std::string& n = s.self.heldName;
   return contains(n, "pickaxe") || contains(n, "axe") || contains(n, "shovel") || contains(n, "hoe");
 }
-bool holdingBow(const GameSnapshot& s) { return contains(s.self.heldName, "bow"); }
+bool holdingBow(const GameSnapshot& s) { return contains(s.self.heldName, "bow") && !contains(s.self.heldName, "bowl"); }
 
 bool isEnemyOf(const GameSnapshot& s, const EntityInfo& e, bool forVisuals) {
   if (e.dead || e.kind != EntKind::Player) return false;
