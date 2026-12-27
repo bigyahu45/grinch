@@ -107,12 +107,18 @@ struct ChestStealerB : Behavior {
   uint64_t nextClickMs_ = 0;
   int stolen_ = 0;
   int lastSig_ = -1, stallClicks_ = 0;
+  KeyEdge key_;
+  bool go_ = false; // Activate Key pressed for this chest
 
   static bool isChestLike(int menuSize) { return menuSize == 63 || menuSize == 90; } // 27/54 slots + player inv
 
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) { stolen_ = 0; stallClicks_ = 0; return; }
-    if (snap.openContainerId < 0 || snap.openContainerSize <= 0) { stolen_ = 0; stallClicks_ = 0; return; }
+    if (snap.openContainerId < 0 || snap.openContainerSize <= 0 || ownInventory(snap)) { stolen_ = 0; stallClicks_ = 0; go_ = false; return; }
+    if (int k = m.kval("chest-stealer-activate-key")) {
+      if (key_.pressed(k)) go_ = true;
+      if (!go_) return;
+    }
 
     int size = snap.openContainerSize;
     if (m.bval("chest-stealer-check-title") && !isChestLike(size)) return;
@@ -130,16 +136,18 @@ struct ChestStealerB : Behavior {
     for (int i = 0; i < end; i++) {
       const ItemStackInfo& st = snap.containerSlots[i];
       if (st.empty) continue;
-      if (maxBlocks > 0 && stolen_ >= maxBlocks) { game.closeScreen(); return; }
+      if (st.block && maxBlocks > 0 && stolen_ >= maxBlocks) continue; // enough blocks, the rest still comes along
+      if (stallClicks_ > 10) break;
       game.clickSlot(i, 0, "QUICK_MOVE");
-      stolen_ += st.count;
-      if (++stallClicks_ > 10) { game.closeScreen(); stallClicks_ = 0; } // inventory full / nothing moves
+      if (st.block) stolen_ += st.count;
+      stallClicks_++; // inventory full / nothing moves
       // the reference: the per-item delay is re-randomized after every steal (+/-40% of the window)
       float base = 125.f - m.fval("chest-stealer-speed") * 12.5f;
       double d = base + rng().range(-base * 0.4, base * 0.4);
       nextClickMs_ = now + (uint64_t)std::max(0.0, d);
       return; // one stack per interval, re-read the fresh menu next frame
     }
+    if (!m.bval("chest-stealer-close")) return;
     game.closeScreen(); // chest drained
     stolen_ = 0;
     stallClicks_ = 0;
