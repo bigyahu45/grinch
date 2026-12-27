@@ -619,6 +619,7 @@ struct SafeAnchorB : Behavior {
   Timer step_;
   struct Covered { Vec3 cell; int placed = 0; };
   std::map<uint64_t, Covered> covered_; // per anchor: how many cover blocks it got
+  void onEnable(Module&) override { covered_.clear(); }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
@@ -636,6 +637,8 @@ struct SafeAnchorB : Behavior {
       if (!anchorAt(g, c)) continue;
       if (m.bval("safe-anchor-only-own") && !isOwnAnchor(c)) continue;
       if (legit && s.camera().angleTo(Vec3(c.x + .5f, c.y + .5f, c.z + .5f)) > 45.f) continue;
+      float yaw, pitch; anglesTo(s.self.eye, Vec3(c.x + .5f, c.y + .5f, c.z + .5f), yaw, pitch);
+      if (!silentFovOk(s, yaw, m.fval("safe-anchor-fov"))) continue;
       auto done = covered_.find(cellKey(c));
       if (done != covered_.end() && done->second.placed >= limit) continue;
       // When: Before Charge covers as soon as it stands; After Charge waits for glowstone
