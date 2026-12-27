@@ -258,7 +258,9 @@ struct HeartIndicatorsMathB : Behavior {
         line += txt;
       }
       Vec2 ts = dl.textSize(line, 12.f);
-      dl.text(Vec2(tl.x + w * 0.5f - ts.x * 0.5f, barTl.y - ts.y - 2.f), line, 0xFFE8E6E3u, 12.f);
+      Vec2 at(tl.x + w * 0.5f - ts.x * 0.5f, barTl.y - ts.y - 2.f);
+      dl.rectFilled(at - Vec2(3.f, 0.f), at + ts + Vec2(3.f, 0.f), 0xAA111111u, 0.f); // readable against the sky, too
+      dl.text(at, line, theme::TEXT, 12.f);
 
       if (m.bval("heart-indicators-math-last-hit") && nowMs() - t.lastHitAt < 1200 && t.lastHit > 0.f) {
         snprintf(txt, sizeof(txt), "-%.1f", t.lastHit);

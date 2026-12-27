@@ -170,7 +170,9 @@ struct HealthIndicatorsB : Behavior {
       // exact number centered over it
       std::string txt = std::to_string((int)(hp + 0.5f));
       Vec2 ts = dl.textSize(txt, 12.f);
-      dl.text(Vec2(tl.x + w * 0.5f - ts.x * 0.5f, barTl.y - ts.y - 2.f), txt, 0xFFE8E6E3u, 12.f);
+      Vec2 at(tl.x + w * 0.5f - ts.x * 0.5f, barTl.y - ts.y - 2.f);
+      dl.rectFilled(at - Vec2(3.f, 0.f), at + ts + Vec2(3.f, 0.f), 0xAA111111u, 0.f); // readable against the sky, too
+      dl.text(at, txt, theme::TEXT, 12.f);
     }
   }
 };
