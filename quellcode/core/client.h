@@ -51,6 +51,8 @@ public:
   // ---- per-frame pipeline (render thread only) ----
   void frame(DrawList& dl, int displayWidth = 0, int displayHeight = 0);
 
+  DrawList* front = nullptr; // draws above the menu; set for the frame by the mode, may be missing
+
   // Installed by the mode: fills the snapshot (internal: mc::buildSnapshot; external: agent data).
   void setSnapshotProvider(std::function<void(GameSnapshot&)> p) { snapProvider = std::move(p); }
   // Called when the menu opens/closes (internal: release/grab the game cursor). Runs on render thread.

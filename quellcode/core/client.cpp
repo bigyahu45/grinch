@@ -226,7 +226,7 @@ static const char* missingKey(const Module& m) {
 void Client::setModuleEnabled(Module* m, bool on) {
   if (!m || m->enabled.load() == on) return;
   if (on && !worldModulesAvailable_ && m->id != "hud") {
-    notify(m->name + " is not available here");
+    notify(m->name + " is not available here", theme::ORANGE);
     return;
   }
   if (inited && std::this_thread::get_id() != renderThreadId) {
@@ -342,8 +342,11 @@ void Client::frame(DrawList& dl, int /*displayWidth*/, int /*displayHeight*/) {
     bh::invq::setActiveModule(nullptr);
 
     if (!aliases.empty()) { // our own overlays must not show what the game hides
-      dl.text = [this, t = dl.text](Vec2 p, const std::string& s, uint32_t c, float z) { t(p, masked(s), c, z); };
-      dl.textSize = [this, t = dl.textSize](const std::string& s, float z) { return t(masked(s), z); };
+      for (DrawList* d : { &dl, front }) {
+        if (!d) continue;
+        d->text = [this, t = d->text](Vec2 p, const std::string& s, uint32_t c, float z) { t(p, masked(s), c, z); };
+        d->textSize = [this, t = d->textSize](const std::string& s, float z) { return t(masked(s), z); };
+      }
     }
     for (auto& m : mm_.modules)
       if (m->behavior) m->behavior->draw2D(*m, snap_, dl);

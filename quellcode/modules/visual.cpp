@@ -151,7 +151,7 @@ REGISTER_BEHAVIOR(HudB, "hud");
 
 // Toasts (module toggles, bind presses): bottom-right, newest at the bottom,
 // stacked upward; each slides in from the right and fades out at the end.
-void drawNotifications(const GameSnapshot& snap, DrawList& dl, float scale) {
+void drawNotifications(const GameSnapshot& snap, DrawList& back, float scale) {
   float ny = (float)snap.windowH - 12.f;
   uint64_t now = nowMs();
   auto& ns = client().notifications;
@@ -164,6 +164,8 @@ void drawNotifications(const GameSnapshot& snap, DrawList& dl, float scale) {
     float in = std::min(1.f, age / 0.15f);           // slide-in progress
     float slide = (1.f - in) * (1.f - in) * 40.f;     // ease-out from 40px right
     float size = 14.f * scale;
+    // a warning is no use behind the menu
+    DrawList& dl = n.color == theme::ORANGE && client().menuOpen.load() && client().front ? *client().front : back;
     Vec2 ts = dl.textSize(n.text, size);
     float w = ts.x + 38.f, h = ts.y + 16.f;
     Vec2 tl((float)snap.windowW - 12.f - w + slide, ny - h);

@@ -525,7 +525,7 @@ static std::vector<Module*> pageModules(int page, const std::string& q) {
 
 static void selectProfile(const std::string& name) {
   if (!client().worldModulesAvailable()) {
-    client().notify("Load profiles from the title screen or a local world.");
+    client().notify("Load profiles from the title screen or a local world.", theme::ORANGE);
     return;
   }
   if (!client().switchConfig(name)) client().notify("\"" + name + "\" is damaged. Nothing was changed.", theme::ORANGE);
