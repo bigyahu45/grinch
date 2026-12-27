@@ -617,7 +617,7 @@ struct VelocityB : Behavior {
         // horizontal %: random share in the reference's [Horizontal min, Horizontal max] window
         float minH = m.fval("velocity-horizontal-min"), maxH = m.fval("velocity-horizontal-max");
         float h;
-        if (mode == "Legit") h = std::max(minH, std::max(90.f, maxH)); // subtle only
+        if (mode == "Legit") h = 90.f; // ignores the sliders, as its description says
         else h = minH + (float)bh::rng().next01() * std::max(0.f, maxH - minH);
         // kite: boosted knockback while running away from the tracked enemy
         float minK = m.fval("velocity-min-kite"), maxK = m.fval("velocity-max-kite");
@@ -634,7 +634,7 @@ struct VelocityB : Behavior {
         }
         // vertical %: random share in the reference's [Vertical min, Vertical max] window
         float vmin = m.fval("velocity-vertical-min"), vmax = m.fval("velocity-vertical-max");
-        float v = mode == "Legit" ? 1.f
+        float v = mode == "Legit" ? 100.f
           : vmin + (float)bh::rng().next01() * std::max(0.f, vmax - vmin);
         game.scaleVelocity(h / 100.f, v / 100.f, h / 100.f);
       }
@@ -647,6 +647,8 @@ REGISTER_BEHAVIOR(VelocityB, "velocity");
 
 // ================================================================ Lag Range
 namespace {
+// Holds our packets for a moment, lets them through, and again, while an enemy is in melee
+// distance. Held without an end the server saw nothing of us at all.
 struct LagRangeB : Behavior {
   bool lagging_ = false;
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
