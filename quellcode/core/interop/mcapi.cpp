@@ -31,6 +31,7 @@ JC(Ds); // damage events
 // frame that ran init returns, so runtime users (setGamma's Double, the netty
 // config lookup) would dereference a stale ref frames later. Promote to global.
 static jclass C_Iterable = nullptr, C_Iterator = nullptr, C_GameProfile = nullptr, C_NettyChannel = nullptr, C_List = nullptr;
+static jclass C_Bki = nullptr; // BlockItem
 static jclass C_Double = nullptr, C_Gpr = nullptr, C_NettyConfig = nullptr;
 static jclass C_Integer = nullptr; // boxed Integer -> intValue for state property reads
 static jclass C_UUID = nullptr;    // UUID.version() for anti-bot

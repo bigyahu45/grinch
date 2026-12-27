@@ -917,6 +917,8 @@ struct AutoTotemB : Behavior {
       return;
     }
     if (now < nextMs_) return;
+    // Switch back: while healthy the other item stays, else the two swaps would chase each other
+    if (m.bval("auto-totem-switch-back") && !snap.self.offhand.empty && !urgent && snap.self.health >= snap.self.maxHealth * 0.7f) return;
 
     // one swap straight into the offhand (button 40), from the hotbar first: nothing else moves
     auto totem = [](const ItemStackInfo& it) { return !it.empty && contains(it.itemName, "totem"); };
