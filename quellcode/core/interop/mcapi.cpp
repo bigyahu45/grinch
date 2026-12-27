@@ -2226,7 +2226,18 @@ void InternalGame::setGamma(float gamma) {
   jobject oi = e->GetObjectField(opt, F::F_Opt_gamma);
   if (e->ExceptionCheck()) e->ExceptionClear();
   if (!oi) return;
-  jobject boxed = e->NewObject(C_Double, CT_Double, (jdouble)gamma);
+  // above 1 is full bright: keep the player's own brightness for the way back
+  static double own = -1;
+  double value = gamma;
+  jobject now = e->GetObjectField(oi, F::F_Oi_value);
+  if (now) {
+    const double cur = e->CallDoubleMethod(now, e->GetMethodID(C_Double, "doubleValue", "()D"));
+    if (e->ExceptionCheck()) e->ExceptionClear();
+    if (gamma > 1.f && cur <= 1.0) own = cur;
+    if (gamma <= 1.f && own >= 0) { value = own; own = -1; }
+    e->DeleteLocalRef(now);
+  }
+  jobject boxed = e->NewObject(C_Double, CT_Double, (jdouble)value);
   if (boxed) {
     // straight into the value field: set() rejects anything outside 0..1
     e->SetObjectField(oi, F::F_Oi_value, boxed);

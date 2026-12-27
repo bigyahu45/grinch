@@ -115,6 +115,8 @@ void releaseDriveKeys(Game& g);
 
 // ---------------------------------------------------------------- misc
 Rng& rng();
+// Full bright for several modules at once: the last one to let go brings the player's brightness back.
+void fullBright(Game& g, const void* owner, bool on);
 // Simple key edge detection for behaviors polling client().keyDown.
 struct KeyEdge {
   bool prev = false;

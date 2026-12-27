@@ -1,6 +1,7 @@
 // Shared behavior toolkit implementation (see modules/helpers.h).
 #include "modules/helpers.h"
 #include "modules/managers.h"
+#include <algorithm>
 #include <unordered_map>
 #include <deque>
 #include <cmath>
@@ -334,6 +335,14 @@ void releaseDriveKeys(Game& g) {
 Rng& rng() {
   static Rng r((uint32_t)(nowUs() & 0xFFFFFFFFull));
   return r;
+}
+
+void fullBright(Game& g, const void* owner, bool on) {
+  static std::vector<const void*> owners;
+  auto it = std::find(owners.begin(), owners.end(), owner);
+  if (on == (it != owners.end())) return;
+  if (on) owners.push_back(owner); else owners.erase(it);
+  if (owners.size() == (on ? 1u : 0u)) g.setGamma(on ? 15.f : 1.f);
 }
 
 std::string lookedAtBlock(Game& g, const GameSnapshot& s, float reach) {

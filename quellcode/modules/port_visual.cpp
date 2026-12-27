@@ -4,6 +4,8 @@
 // approximation every non-injected client uses). Mechanics that are pure render
 // state (fog ramp, totem anim speed, hotbar bob) are noted at the site.
 #include "modules/port_helpers.h"
+#include "modules/managers.h"
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <unordered_map>
@@ -635,19 +637,15 @@ REGISTER_BEHAVIOR(WeatherB, "weather");
 namespace {
 struct XrayB : Behavior {
   OreScanner scan_;
-  bool gamma_ = false;
   void onDisable(Module& m) override {
-    Game* g = client().game();
-    if (gamma_ && g) g->setGamma(1.f);
-    gamma_ = false;
+    if (Game* g = client().game()) fullBright(*g, this, false);
     scan_.hits.clear();
     (void)m;
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
     if (!s.inGame || client().gameplayPaused()) return;
-    if (m.bval("xray-full-bright") && !gamma_) { g.setGamma(15.f); gamma_ = true; }
-    else if (!m.bval("xray-full-bright") && gamma_) { g.setGamma(1.f); gamma_ = false; }
+    fullBright(g, this, m.bval("xray-full-bright"));
     bool gates[10] = {true, true, true, true, true, true, true, true, true, true};
     scan_.scan(g, s.self.pos, gates);
   }

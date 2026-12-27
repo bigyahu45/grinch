@@ -41,13 +41,11 @@ REGISTER_BEHAVIOR(FriendsB, "friends");
 // fullbright (gamma), graphics quality and weapon preferences.
 namespace {
 struct OptionsB : Behavior {
-  bool gammaOn_ = false;        // did WE raise gamma?
   int graphicsFast_ = -1;       // last graphics mode we applied (-1 = none)
   uint64_t nextGammaMs_ = 0;   // fullbright re-assert throttle
 
   void onEnable(Module&) override {
     // re-derive what we own so frame() applies fresh
-    gammaOn_ = false;
     graphicsFast_ = -1;
   }
 
@@ -55,9 +53,8 @@ struct OptionsB : Behavior {
     Game* g = client().game();
     if (!g) return;
     g->setAttackSpeed(4.f); // vanilla player attack-speed base
-    if (gammaOn_) g->setGamma(1.f);
+    fullBright(*g, this, false);
     if (graphicsFast_ == 1) g->setGraphicsFast(false); // restore Fancy (vanilla default)
-    gammaOn_ = false;
     graphicsFast_ = -1;
   }
 
@@ -75,13 +72,13 @@ struct OptionsB : Behavior {
   void frame(Module& m, Game& game, const GameSnapshot& snap) override {
     if (!m.enabled.load()) return;
     // fullbright: raise gamma while on, restore vanilla brightness when off.
-    // Applied on the transition and re-asserted every 2s -- a dropped RPC
+    // Re-asserted every 2s while on -- a dropped RPC
     // (engine restart, agent reconnect) self-heals instead of leaving the
     // world dark until the toggle flips again.
     bool fb = m.bval("options-fullbright");
-    if (snap.inGame && (fb != gammaOn_ || nowMs() >= nextGammaMs_)) {
-      game.setGamma(fb ? 15.f : 1.f);
-      gammaOn_ = fb;
+    if (snap.inGame) fullBright(game, this, fb);
+    if (snap.inGame && fb && nowMs() >= nextGammaMs_) {
+      game.setGamma(15.f);
       nextGammaMs_ = nowMs() + 2000;
     }
     // graphics: apply on change only (it recompiles chunks, keep it rare)
