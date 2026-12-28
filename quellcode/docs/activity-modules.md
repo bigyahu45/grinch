@@ -11,7 +11,7 @@ appears in the HUD section of Quality of Life. Color overrides are optional.
   the Overworld and throughout the build height in the End.
 - Establishes a baseline for newly received chunks and ignores activity in the
   current chunk. The Overworld also ignores chunks visited below Y 0.
-- Filters light changes near amethyst and redstone ore.
+- Filters light changes near amethyst and redstone ore, and all light from lava.
 - Draws filled chunk tiles and optional tracers using the current Grinch accent.
 - Provides local chat, popup, and sound alerts with a cooldown. Coordinates are
   never sent through server chat.

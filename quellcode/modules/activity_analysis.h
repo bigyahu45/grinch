@@ -24,7 +24,9 @@ public:
     for (const auto& section : it->second.sections) if (!section.second.blocksValid) return false;
     return true;
   }
-  std::optional<PrimeMarker> observe(const ChunkSample&, Chunk own, const std::function<bool(Position)>& natural, bool baseline = false);
+  std::optional<PrimeMarker> observe(const ChunkSample&, Chunk own, const std::function<bool(Position)>& natural, bool baseline = false,
+    // the brightest changed cell of a section and its level: true = lava lit it, not a player
+    const std::function<bool(Position, int)>& lava = {});
   std::optional<PrimeMarker> blockChange(Position at, int state, bool redstone, uint64_t world, uint64_t now, Chunk own);
   const std::vector<PrimeMarker>& markers() const { return markers_; }
   size_t cacheSize() const { return cache_.size(); }

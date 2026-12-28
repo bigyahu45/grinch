@@ -19,6 +19,7 @@ class PrimeBehavior final : public Behavior {
   uint64_t world_ = ~uint64_t(0), lastAlert_ = 0, eventCursor_ = 0;
   size_t cursor_ = 0;
   std::vector<a::Chunk> loaded_;
+  std::vector<a::Position> lava_; // lava that lit something in this world
   std::string status_ = "Waiting for world data";
   bool warned_ = false;
 public:
@@ -41,7 +42,7 @@ public:
     }
     uint64_t world = game.activityWorld();
     auto sections = game.primeSections();
-    if (world != world_) { finder_.reset(world, sections); world_ = world; cursor_ = 0; loaded_.clear(); lastAlert_ = 0; }
+    if (world != world_) { finder_.reset(world, sections); world_ = world; cursor_ = 0; loaded_.clear(); lava_.clear(); lastAlert_ = 0; }
     std::vector<a::Chunk> next;
     if (!game.loadedActivityChunks(next)) { status_ = "Waiting for loaded chunks"; return; }
     finder_.retainLoaded(next); loaded_ = std::move(next);
@@ -57,6 +58,30 @@ public:
     auto naturalNearby = [&](a::Position at) {
       for (int x = -3; x <= 3; ++x) for (int y = -3; y <= 3; ++y) for (int z = -3; z <= 3; ++z)
         if (game.blockIndexAt(Vec3(float(at.x + x + .5), float(at.y + y + .5), float(at.z + z + .5)), natural) >= 0) return true;
+      return false;
+    };
+    // Lava shines at 15 and loses one level per block, so the level tells how far away it can be.
+    // A lamp in the brightest cell still counts, even next to lava.
+    auto lava = [&](a::Position at, int level) {
+      const std::string lit = game.blockNameAt(Vec3(float(at.x + .5), float(at.y + .5), float(at.z + .5)));
+      for (const char* lamp : {"torch", "lantern", "campfire", "furnace", "smoker", "lamp", "bulb", "glowstone", "shroomlight", "froglight", "end_rod", "beacon", "portal", "candle", "respawn_anchor", "ender_chest", "enchanting_table"})
+        if (lit.find(lamp) != std::string::npos) return false;
+      const int reach = std::min(15, 15 - level + 2);
+      for (const auto& p : lava_) // seen before; it may have dried up or been scooped up since
+        if (std::abs(p.x - at.x) + std::abs(p.y - at.y) + std::abs(p.z - at.z) <= reach) return true;
+      static const std::vector<std::string> names = {"lava", "lava_cauldron"};
+      for (int d = 0; d <= reach; ++d) for (int x = -d; x <= d; ++x) for (int y = std::abs(x) - d; y <= d - std::abs(x); ++y) {
+        const int rest = d - std::abs(x) - std::abs(y);
+        for (int z : {rest, -rest}) {
+          const a::Position p{at.x + x, at.y + y, at.z + z};
+          if (game.blockIndexAt(Vec3(float(p.x + .5), float(p.y + .5), float(p.z + .5)), names) >= 0) {
+            lava_.push_back(p);
+            if (lava_.size() > 128) lava_.erase(lava_.begin());
+            return true;
+          }
+          if (!rest) break;
+        }
+      }
       return false;
     };
     auto alert = [&](const std::optional<a::PrimeMarker>& marker) {
@@ -78,7 +103,7 @@ public:
           a::ChunkSample sample; sample.chunk = event.chunk; sample.at = event.at; sample.world = world;
           a::SectionSample section; section.y = event.section; section.lightValid = true;
           std::copy(event.light.begin(), event.light.end(), section.light.begin()); sample.sections.push_back(std::move(section));
-          alert(finder_.observe(sample, own, naturalNearby, event.kind == a::EventKind::LightBaseline));
+          alert(finder_.observe(sample, own, naturalNearby, event.kind == a::EventKind::LightBaseline, lava));
         } else if (event.kind == a::EventKind::Blocks) {
           for (size_t i = 0; i + 4 < event.changes.size(); i += 5)
             alert(finder_.blockChange({double(event.changes[i]), double(event.changes[i + 1]), double(event.changes[i + 2])}, event.changes[i + 3], event.changes[i + 4] != 0, world, event.at, own));
@@ -91,7 +116,7 @@ public:
       a::ChunkSample sample;
       if (game.readActivityChunk(chunk, sample)) {
         if (live && finder_.hasBaseline(chunk)) for (auto& section : sample.sections) section.lightValid = false;
-        alert(finder_.observe(sample, own, naturalNearby, live));
+        alert(finder_.observe(sample, own, naturalNearby, live, lava));
       }
       if (nowUs() - started >= 4000) break;
     }

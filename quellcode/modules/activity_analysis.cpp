@@ -33,7 +33,8 @@ void PrimeFinder::retainLoaded(const std::vector<Chunk>& loaded) {
   }
 }
 std::optional<PrimeMarker> PrimeFinder::observe(const ChunkSample& sample, Chunk own,
-  const std::function<bool(Position)>& natural, bool baseline) {
+  const std::function<bool(Position)>& natural, bool baseline,
+  const std::function<bool(Position, int)>& lava) {
   if (!validChunk(sample.chunk)) return std::nullopt;
   if (sample.world != world_) reset(sample.world);
   uint64_t k = key(sample.chunk);
@@ -74,6 +75,14 @@ std::optional<PrimeMarker> PrimeFinder::observe(const ChunkSample& sample, Chunk
             }
           }
           if (checked > 32) break;
+        }
+        if (detection && detection->reason == "Unnatural light" && lava) {
+          int level = -1, cell = 0;
+          for (int i = 0; i < 4096; ++i) {
+            const int shift = (i & 1) * 4, a = (old.light[size_t(i / 2)] >> shift) & 15, b = (next.light[size_t(i / 2)] >> shift) & 15;
+            if (a != b && std::max(a, b) > level) { level = std::max(a, b); cell = i; }
+          }
+          if (lava(blockPosition(sample.chunk, next.y, cell), level)) detection.reset();
         }
       }
     }

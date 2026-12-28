@@ -57,6 +57,15 @@ static void primeDetection() {
   check(!finder.observe(second, {}, [](Position) { return true; }), "filter natural light-source changes");
   auto third = sample({3, 3}, 7, 4000); finder.observe(third, {}, {});
   check(finder.cacheSize() == 2, "bounded light LRU");
+  {
+    PrimeFinder f; auto s = sample({4, 4}, 7, 1000); f.observe(s, {}, {});
+    s.sections[0].light[0] = 0x3; s.sections[0].light[100] = 0xe0;
+    int seen = -1; Position where;
+    check(!f.observe(s, {}, {}, false, [&](Position p, int l) { where = p; seen = l; return true; }), "light from lava is no detection");
+    check(seen == 14 && where.x == 64 + 9 && where.y == -16 && where.z == 64 + 12, "lava is searched from the brightest changed cell");
+    s.sections[0].light[0] = 0x4;
+    check(bool(f.observe(s, {}, {}, false, [](Position, int) { return false; })), "other light still counts");
+  }
   third.sections[0].redstone.push_back({100, 99});
   check(bool(finder.observe(third, {}, {})), "detect a newly received redstone state");
   third.sections[0].redstone.clear();
