@@ -12,9 +12,9 @@ namespace nlohmann { using json = json_abi_v3_11_3::json; }
 
 namespace grinch {
 
-enum class Category { Combat = 0, Visual, Movement, Utility, Options };
+enum class Category { Combat = 0, Visual, Movement, Utility, Finder, Options };
 inline const char* categoryName(Category c) {
-  static const char* names[] = {"Combat", "Visual", "Movement", "Utility", "Options"};
+  static const char* names[] = {"Combat", "Visual", "Movement", "Utility", "Finder", "Options"};
   return names[(int)c];
 }
 
@@ -158,5 +158,6 @@ public:
 void register_builtin_modules(ModuleManager& mm); // generated: core/module_defs.cpp
 void register_port_modules(ModuleManager& mm); // generated: core/module_defs_port.cpp
 void register_activity_modules(ModuleManager& mm);
+void register_finder_modules(ModuleManager& mm);
 
 } // namespace grinch

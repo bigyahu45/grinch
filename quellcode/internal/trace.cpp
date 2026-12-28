@@ -24,6 +24,7 @@
 #include <map>
 #include <sstream>
 
+namespace grinch { std::string finderReport(); void finderRescan(); }
 namespace grinch::trace {
 namespace {
 std::map<std::string, int> g_actions;
@@ -218,6 +219,8 @@ void run(const std::string& line) {
     at = 0.f;
     (void)!std::system(("import -window root -crop 360x680+810+20 " + f).c_str());
   }
+  else if (op == "rescan") finderRescan();
+  else if (op == "finds") { std::string t; in >> t; dlogf("FINDS %s %d fps %s", t.c_str(), client().fps, finderReport().c_str()); }
   else if (op == "slot") { int s = 0; in >> s; g.setHotbar(s); }
   else if (op == "begin") {
     allOff();

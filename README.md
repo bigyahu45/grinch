@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.28-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.28-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.29-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.29-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.28**
+**Neueste Version: 0.29**
 
-Diagnose: Die Mod schreibt `[Grinch 0.28] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.29] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -131,6 +131,15 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - „Arrow first“ (ab Werk): Schiene und Wagen erscheinen erst, wenn der Pfeil schon fliegt. „Safe“ verhindert Explosionen, die dich töten könnten.
 - Fehlt etwas, sagt Grinch was.
 - Auto Cart: „Trigger Bind“ schießt jetzt auch wirklich. Vorher legte es nur Schiene und Wagen hin. „Switch Delay“ und „Min Charge“ gelten dafür.
+
+0.29: Finder: zwölf Module, um Basen zu finden. Alle zum Ausprobieren, danach bleibt, was sich bewährt.
+- Neue Kategorie „Finder“ im Menü. Prime Chunk Finder und Player Bypass sind dorthin umgezogen.
+- Base Chance: merkt sich, wo andere Spieler wie lange und wie oft sind, und zeigt daraus eine Chance in Prozent. Bleibt je Server und Dimension gespeichert.
+- Base Finder, Stash Finder, New Chunks, Tunnel Finder, Cave Traces, Portal Finder, Spawner Finder, Growth Finder, Hidden Light und Entity Traces suchen Spuren in den geladenen Chunks.
+- Find List zeigt die nächsten Funde aller Finder und schreibt sie in `finds.txt`.
+- Die Finder lesen nur, was der Server ohnehin schickt. Meldungen stehen nur in deinem eigenen Chat.
+
+![Finder](bilder/finder.png)
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)

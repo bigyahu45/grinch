@@ -88,6 +88,7 @@ bool Client::init(Game* game) {
   register_builtin_modules(mm_);
   register_port_modules(mm_);
   register_activity_modules(mm_);
+  register_finder_modules(mm_);
   for (auto& m : mm_.modules) defaults_.push_back(m->settings);
   friends.load();
   loadConfig("default");

@@ -11,7 +11,7 @@ void register_activity_modules(ModuleManager& mm) {
   Behavior::registerBehavior("prime-chunk-finder", makePrimeChunkFinder);
   Behavior::registerBehavior("player-bypass", makePlayerBypass);
   if (!mm.byId("prime-chunk-finder")) mm.add(Module("prime-chunk-finder", "Prime Chunk Finder",
-    "Marks light and redstone changes below Y 0 in the Overworld and at any build height in the End.", Category::Utility,
+    "Marks light and redstone changes below Y 0 in the Overworld and at any build height in the End.", Category::Finder,
     Behavior::create("prime-chunk-finder"), {
       Setting::Bool("prime-chunk-finder-tracers", "Tracers", true, "Draw a line to each flagged chunk"),
       Setting::Bool("prime-chunk-finder-sound", "Sound", true, "Play a local notification sound on a new detection"),
@@ -27,7 +27,7 @@ void register_activity_modules(ModuleManager& mm) {
     }));
   if (!mm.byId("player-bypass")) mm.add(Module("player-bypass", "Player Bypass",
     "Estimates possible activity from received entity IDs and spatial clues. Estimates are not confirmed player positions.",
-    Category::Visual, Behavior::create("player-bypass"), {
+    Category::Finder, Behavior::create("player-bypass"), {
       Setting::Float("player-bypass-min-age", "Min Age", 10, 3, 600, 1, 0, "Minimum estimated age in seconds; uses entity ID gaps, not client tickCount"),
       Setting::Float("player-bypass-min-signs", "Min Signs", 2, 1, 10, 1, 0),
       Setting::Float("player-bypass-memory", "Memory", 15, 1, 120, 1, 0, "Retain evidence for this many minutes"),

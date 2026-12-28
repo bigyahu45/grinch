@@ -36,6 +36,10 @@ struct Api {
   jmethodID paletteGet = nullptr, paletteSize = nullptr, rawId = nullptr, blockOf = nullptr;
   jmethodID sectionCount = nullptr, dimension = nullptr, registryKey = nullptr, shortName = nullptr, isAir = nullptr;
   jmethodID at = nullptr, makeBlockPos = nullptr, shape = nullptr, shapeEmpty = nullptr, bounds = nullptr, sectionEmpty = nullptr;
+  jmethodID stateText = nullptr, stateLight = nullptr, blockEntity = nullptr, spawnerOf = nullptr, keyId = nullptr, customName = nullptr, textString = nullptr;
+  jmethodID serverEntry = nullptr, localServer = nullptr, worldData = nullptr, levelName = nullptr;
+  jfieldID spawnDelay = nullptr, serverAddress = nullptr;
+  jclass spawnerEntity = nullptr;
   jmethodID uuidHigh = nullptr, uuidLow = nullptr, baby = nullptr, owner = nullptr, literal = nullptr, addMessage = nullptr, getChat = nullptr;
 };
 static Api api;
@@ -113,6 +117,21 @@ static bool init() {
   for (size_t i = 0; i < 6; ++i) api.boundsFields[i] = field(aabb, fields[i], "D");
   if ((api.capabilities & LoadedChunks) && api.sections && api.states && api.containerData && api.paletteField && api.bitStorage && api.packedBits && api.packedData && api.packedPerLong && api.paletteGet && api.paletteSize && api.rawId && api.blockOf)
     api.capabilities |= RedstoneStates;
+  api.stateText = method(api.blockState, "toString", "()Ljava/lang/String;");
+  api.stateLight = method(api.blockState, "method_26213", "()I");
+  api.blockEntity = method(api.level, "method_8321", "(Lnet/minecraft/class_2338;)Lnet/minecraft/class_2586;");
+  api.spawnerEntity = cls("net.minecraft.class_2636");
+  api.spawnerOf = method(api.spawnerEntity, "method_11390", "()Lnet/minecraft/class_1917;");
+  api.spawnDelay = field(cls("net.minecraft.class_1917"), "field_9154", "I");
+  api.keyId = method(cls("net.minecraft.class_5321"), "method_29177", "()Lnet/minecraft/class_2960;");
+  api.customName = method(cls(N::Ent::kClass), "method_5797", "()Lnet/minecraft/class_2561;");
+  api.textString = method(cls(N::Cmp::kClass), "getString", "()Ljava/lang/String;");
+  auto game = cls("net.minecraft.class_310");
+  api.serverEntry = method(game, "method_1558", "()Lnet/minecraft/class_642;");
+  api.localServer = method(game, "method_1576", "()Lnet/minecraft/class_1132;");
+  api.serverAddress = field(cls("net.minecraft.class_642"), "field_3761", "Ljava/lang/String;");
+  api.worldData = method(cls("net.minecraft.class_1132"), "method_27728", "()Lnet/minecraft/class_5219;");
+  api.levelName = method(cls("net.minecraft.class_5219"), "method_150", "()Ljava/lang/String;");
   api.uuid = cls("java.util.UUID"); api.living = cls(N::Liv::kClass); api.tameable = cls("net.minecraft.class_1321");
   api.animal = cls("net.minecraft.class_1429");
   api.entityUuid = field(cls(N::Ent::kClass), N::Ent::f_uuid, N::Ent::fd_uuid);
@@ -281,6 +300,18 @@ void fillActivityIdentity(jobject entity, jobject self, EntityInfo& out) {
 }
 }
 
+namespace grinch::mc {
+std::string customName(jobject entity) {
+  using namespace activity_jni;
+  LocalFrame frame;
+  if (!frame.ok || !activity_jni::init() || !entity || !api.customName || !api.textString) return {};
+  jobject name = jvm::env->CallObjectMethod(entity, api.customName);
+  if (clearError() || !name) return {};
+  auto text = (jstring)jvm::env->CallObjectMethod(name, api.textString);
+  return clearError() || !text ? std::string() : jvm::toStr(text);
+}
+}
+
 namespace grinch {
 unsigned InternalGame::activityCapabilities() {
   mc::activity_jni::init();
@@ -376,6 +407,126 @@ bool InternalGame::readActivityChunk(activity::Chunk requested, activity::ChunkS
     out.sections.push_back(std::move(sample));
   }
   return true;
+}
+
+bool InternalGame::readChunkBlocks(activity::Chunk requested, finder::ChunkBlocks& out) {
+  using namespace mc::activity_jni;
+  out.chunk = requested; out.table.clear(); out.spawners.clear();
+  if (!activity::validChunk(requested) || !init() || !(api.capabilities & activity::RedstoneStates) || !api.isAir) return false;
+  worldEpoch();
+  LocalFrame frame; if (!frame.ok) return false;
+  auto* e = jvm::env; jobject lv = mc::level(), cache = nullptr, array = worldArray(lv, &cache);
+  jobject chunk = indexedChunk(array, requested), registry = registryObject();
+  if (!chunk || !registry) return false;
+  auto range = levelSections(lv);
+  auto sections = (jobjectArray)e->GetObjectField(chunk, api.sections);
+  if (clearError() || !sections) return false;
+  const int have = e->GetArrayLength(sections);
+  jobject lightView = nullptr;
+  if ((api.capabilities & activity::BlockLight) && cache) {
+    jobject provider = e->GetObjectField(cache, api.lightProvider), type = e->GetStaticObjectField(api.lightType, api.blockLight);
+    if (provider && type) lightView = e->CallObjectMethod(provider, api.layer, type);
+    if (clearError()) lightView = nullptr;
+  }
+  static std::unordered_map<int, finder::BlockInfo> known; // by state id, the same for the whole game
+  std::unordered_map<int, uint16_t> local;
+  auto entry = [&](int raw, finder::BlockInfo info) {
+    auto at = local.find(raw);
+    if (at != local.end()) return at->second;
+    out.table.push_back(std::move(info));
+    return local.emplace(raw, uint16_t(out.table.size() - 1)).first->second;
+  };
+  const uint16_t air = entry(-1, {"air", "", 0});
+  out.sections.resize(size_t(std::max(0, range.end - range.begin)));
+  for (int y = range.begin; y < range.end; ++y) {
+    LocalFrame sectionFrame; if (!sectionFrame.ok) return false;
+    auto& s = out.sections[size_t(y - range.begin)];
+    s.y = y; s.blocks = s.lightValid = false; s.fresh = 0;
+    if (lightView && api.makeSection) {
+      jobject at = e->CallStaticObjectMethod(api.sectionPos, api.makeSection, (jint)requested.x, (jint)y, (jint)requested.z);
+      jobject nibble = at ? e->CallObjectMethod(lightView, api.lightSection, at) : nullptr;
+      if (!clearError()) {
+        auto bytes = nibble ? (jbyteArray)e->GetObjectField(nibble, api.nibbleBytes) : nullptr;
+        if (bytes && e->GetArrayLength(bytes) == 2048) e->GetByteArrayRegion(bytes, 0, 2048, reinterpret_cast<jbyte*>(s.light.data()));
+        else s.light.fill(uint8_t(nibble ? std::clamp<int>(e->GetIntField(nibble, api.nibbleDefault), 0, 15) * 17 : 0));
+        s.lightValid = !clearError();
+      }
+    }
+    if (y - range.begin >= have) continue;
+    jobject data = e->GetObjectArrayElement(sections, y - range.begin);
+    if (clearError() || !data) continue;
+    if (api.sectionEmpty && e->CallBooleanMethod(data, api.sectionEmpty) && !clearError()) { s.cells.fill(air); s.blocks = true; continue; }
+    clearError();
+    SectionPalette palette;
+    if (!readPalette(data, palette)) continue;
+    std::unordered_map<uint32_t, uint16_t> map;
+    bool ok = true;
+    auto resolve = [&](uint32_t i) -> uint16_t {
+      auto have = map.find(i);
+      if (have != map.end()) return have->second;
+      LocalFrame item; if (!item.ok) { ok = false; return 0; }
+      jobject state = e->CallObjectMethod(palette.palette, api.paletteGet, (jint)i);
+      if (clearError() || !state) { ok = false; return 0; }
+      const int raw = e->CallStaticIntMethod(api.block, api.rawId, state);
+      if (clearError()) { ok = false; return 0; }
+      auto info = known.find(raw);
+      if (info == known.end()) {
+        finder::BlockInfo b;
+        b.name = registryName(state, registry);
+        if (b.name.empty()) { ok = false; return 0; }
+        if (b.name == "kelp" || b.name == "deepslate" || b.name == "bee_nest" || b.name == "beehive")
+          if (auto text = api.stateText ? (jstring)e->CallObjectMethod(state, api.stateText) : nullptr) b.props = jvm::toStr(text);
+        clearError();
+        if (api.stateLight) { int l = e->CallIntMethod(state, api.stateLight); if (!clearError()) b.light = uint8_t(std::clamp(l, 0, 15)); }
+        info = known.emplace(raw, std::move(b)).first;
+      }
+      return map.emplace(i, entry(raw, info->second)).first->second;
+    };
+    for (size_t c = 0; c < 4096 && ok; ++c) s.cells[c] = c && palette.cells[c] == palette.cells[c - 1] ? s.cells[c - 1] : resolve(palette.cells[c]);
+    if (!ok) continue;
+    s.blocks = true;
+    // The generator fills a section that starts out as air, so air is the first palette entry. Saving
+    // writes the palette anew in the order of the blocks: then the first entry is the first block.
+    const int size = e->CallIntMethod(palette.palette, api.paletteSize);
+    if (!clearError() && size >= 2 && size <= 256) {
+      const bool airFirst = out.table[resolve(0)].name == "air";
+      if (ok) s.fresh = !airFirst ? -1 : palette.cells[0] != 0 ? 1 : 0;
+    }
+  }
+  if (api.blockEntity && api.spawnerOf && api.spawnDelay && api.makeBlockPos)
+    for (size_t t = 0; t < out.table.size(); ++t) if (out.table[t].name == "spawner")
+      for (auto& s : out.sections) if (s.blocks) for (int c = 0; c < 4096; ++c) if (s.cells[size_t(c)] == t && out.spawners.size() < 32) {
+        LocalFrame item; if (!item.ok) return true;
+        finder::Spawner sp{requested.x * 16 + (c & 15), s.y * 16 + (c >> 8), requested.z * 16 + ((c >> 4) & 15), 20};
+        jobject at = e->NewObject(api.blockPos, api.makeBlockPos, (jint)sp.x, (jint)sp.y, (jint)sp.z);
+        jobject entity = at ? e->CallObjectMethod(lv, api.blockEntity, at) : nullptr;
+        if (clearError() || !entity || !e->IsInstanceOf(entity, api.spawnerEntity)) continue;
+        if (jobject logic = e->CallObjectMethod(entity, api.spawnerOf)) sp.delay = e->GetIntField(logic, api.spawnDelay);
+        if (!clearError()) out.spawners.push_back(sp);
+      }
+  return true;
+}
+
+std::string InternalGame::worldName() {
+  using namespace mc::activity_jni;
+  LocalFrame frame; if (!frame.ok || !init()) return {};
+  auto* e = jvm::env; jobject lv = mc::level(), game = mc::mc();
+  if (!lv || !game) return {};
+  std::string name;
+  if (jobject server = api.localServer ? e->CallObjectMethod(game, api.localServer) : nullptr) {
+    jobject data = api.worldData ? e->CallObjectMethod(server, api.worldData) : nullptr;
+    auto text = data && api.levelName ? (jstring)e->CallObjectMethod(data, api.levelName) : nullptr;
+    if (!clearError() && text) name = "singleplayer " + jvm::toStr(text);
+  } else if (!clearError() && api.serverEntry) {
+    jobject entry = e->CallObjectMethod(game, api.serverEntry);
+    auto text = !clearError() && entry && api.serverAddress ? (jstring)e->GetObjectField(entry, api.serverAddress) : nullptr;
+    if (!clearError() && text) name = jvm::toStr(text);
+  }
+  jobject key = api.dimension ? e->CallObjectMethod(lv, api.dimension) : nullptr;
+  jobject id = !clearError() && key && api.keyId ? e->CallObjectMethod(key, api.keyId) : nullptr;
+  auto text = !clearError() && id && api.shortName ? (jstring)e->CallObjectMethod(id, api.shortName) : nullptr;
+  if (clearError() || !text) return {};
+  return (name.empty() ? "unknown" : name) + "/" + jvm::toStr(text);
 }
 
 void InternalGame::blockScanSections(const Vec3& center, int radius, std::vector<BlockScanSection>& out) {

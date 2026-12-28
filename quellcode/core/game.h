@@ -3,6 +3,7 @@
 #include "core/math.h"
 #include "core/util.h"
 #include "core/activity_data.h"
+#include "core/chunk_blocks.h"
 #include <vector>
 #include <string>
 #include <functional>
@@ -52,6 +53,7 @@ struct EntityInfo {
   int ageTicks = 0;        // Entity.tickCount: ticks since it spawned on our client
   uint64_t uuidHigh = 0, uuidLow = 0; // activity surveys: stable received entity identity
   bool baby = false, ownedPet = false, animal = false;
+  std::string customName;  // from a name tag (only read while Entity Traces is on)
   // players only (anti-bot / ping-aware modules; reference AntiBot + TargetManager)
   int uuidVersion = -1;    // 4 = a real Mojang account; 0 = the nil UUID; -1 unknown
   bool inTab = false;      // has a tab-list (PlayerInfo) entry
@@ -271,6 +273,9 @@ public:
   virtual activity::SectionRange primeSections() { return {}; }
   virtual bool loadedActivityChunks(std::vector<activity::Chunk>& out) { out.clear(); return false; }
   virtual bool readActivityChunk(activity::Chunk, activity::ChunkSample& out) { out = {}; return false; }
+  // Finder modules: every block of a loaded chunk, and where we are ("server address/minecraft:the_nether").
+  virtual bool readChunkBlocks(activity::Chunk, finder::ChunkBlocks& out) { out = {}; return false; }
+  virtual std::string worldName() { return {}; }
   virtual bool localMessage(const std::string&) { return false; } // local chat only, never server chat
   virtual void activityObserver(bool) {}
   virtual bool activityEvents(uint64_t&, std::vector<activity::Event>& out, bool& gap) { out.clear(); gap = false; return false; }

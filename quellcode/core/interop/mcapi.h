@@ -49,6 +49,7 @@ uint64_t handleFor(jobject entity, bool* isNew);
 void pruneHandles();
 jobject handleEntity(uint64_t handle);
 void fillActivityIdentity(jobject entity, jobject self, EntityInfo& out);
+std::string customName(jobject entity); // "" without a name tag
 uint64_t activityProtocolRevision();
 int activityObserverStatus();
 void setActivityObserver(bool enabled);
@@ -128,6 +129,8 @@ public:
   activity::SectionRange primeSections() override;
   bool loadedActivityChunks(std::vector<activity::Chunk>& out) override;
   bool readActivityChunk(activity::Chunk chunk, activity::ChunkSample& out) override;
+  bool readChunkBlocks(activity::Chunk chunk, finder::ChunkBlocks& out) override;
+  std::string worldName() override;
   bool localMessage(const std::string& text) override;
   void activityObserver(bool enabled) override;
   bool activityEvents(uint64_t& cursor, std::vector<activity::Event>& out, bool& gap) override;

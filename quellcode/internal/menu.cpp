@@ -472,14 +472,15 @@ static bool starButton(Module& m, ImVec2 p, float sz) {
 }
 
 // ---------------------------------------------------------------- pages
-enum Page { PCombat, PVisual, PMovement, PUtility, PFavorites, PHud, PFriends, PMacros, PProfiles, PSettings, PCount };
-static const char* kPageNames[PCount] = { "Combat", "Visual", "Movement", "Utility", "Favorites", "HUD", "Friends", "Macros", "Profiles", "Settings" };
+enum Page { PCombat, PVisual, PMovement, PUtility, PFinder, PFavorites, PHud, PFriends, PMacros, PProfiles, PSettings, PCount };
+static const char* kPageNames[PCount] = { "Combat", "Visual", "Movement", "Utility", "Finder", "Favorites", "HUD", "Friends", "Macros", "Profiles", "Settings" };
 static const char* kAppearance = "@appearance"; // the menu's own settings, listed on the Settings page
 
 struct HudElement { const char* id; const char* label; };
 static const HudElement kHudElements[] = {
   { "hud", "Text HUD" }, { "duel-info", "Duel info" }, { "target-info", "Target info" }, { "radar", "Radar" },
   { "inventory-hud", "Inventory" }, { "prime-chunk-finder", "Prime chunk finder" }, { "player-bypass", "Player bypass" },
+  { "base-chance", "Base chance" }, { "find-list", "Find list" }, { "new-chunks", "New chunks" },
 };
 static const HudElement* hudElement(const std::string& id) {
   for (auto& h : kHudElements) if (id == h.id) return &h;
@@ -510,7 +511,7 @@ static std::vector<Module*> pageModules(int page, const std::string& q) {
       continue;
     }
     if (m->id == "friends" || m->id == "macros") continue;
-    if (page <= PUtility ? m->category == (Category)page : page == PFavorites ? m->favorite : page == PSettings && m->category == Category::Options)
+    if (page <= PFinder ? m->category == (Category)page : page == PFavorites ? m->favorite : page == PSettings && m->category == Category::Options)
       out.push_back(m.get());
   }
   std::stable_sort(out.begin(), out.end(), [&](Module* a, Module* b) {

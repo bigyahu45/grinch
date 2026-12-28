@@ -1111,6 +1111,7 @@ void buildSnapshot(GameSnapshot& snap) {
         ei.sneaking = callBool(ent, M_Ent_isShiftKeyDown);
         ei.ageTicks = getInt(ent, F_Ent_tickCount);
         if (client().mm().isModuleEnabled("player-bypass")) fillActivityIdentity(ent, pl, ei);
+        if (client().mm().isModuleEnabled("entity-traces")) ei.customName = customName(ent);
         jobject bb = nullptr; // makeBoundingBox(Vec3) takes the entity position
         if (jobject pv = e->GetObjectField(ent, F_Ent_position)) {
           bb = e->CallObjectMethod(ent, M_Ent_makeBoundingBox, pv);

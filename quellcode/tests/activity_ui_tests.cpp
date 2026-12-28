@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
     ModuleManager mm; register_activity_modules(mm); register_activity_modules(mm);
     check(mm.modules.size() == 2, "activity registration is idempotent");
     auto* prime = mm.byId("prime-chunk-finder"); auto* player = mm.byId("player-bypass");
-    check(prime && player && prime->category == Category::Utility && player->category == Category::Visual, "modules use Grinch categories");
+    check(prime && player && prime->category == Category::Finder && player->category == Category::Finder, "modules use Grinch categories");
     check(typeid(*prime->behavior) != typeid(Behavior) && typeid(*player->behavior) != typeid(Behavior), "both factories create real behaviors");
     std::unordered_set<std::string> ids;
     for (const auto& module : mm.modules) for (const auto& setting : module->settings) {
