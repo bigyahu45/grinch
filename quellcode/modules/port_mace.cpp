@@ -99,81 +99,147 @@ namespace {
 struct AutoMaceB : Behavior {
   static constexpr float kSmash = 1.5f; // the game's own minimum for a smash attack
   static constexpr uint64_t kHoldMs = 400; // renewed every tick: a dive that is called off gives the slot back
-  Timer step_, back_;
+  static constexpr uint64_t kLostMs = 1000; // out of sight this long: the target is gone
+  Timer step_;
   Swapper swap_;
-  int stage_ = 0;         // 0 waiting, 1 axe out (stun slam), 4 shield done, 2 hit done, 3 done until the next fall
+  int stage_ = 0;          // 0 waiting, 1 axe out (stun slam), 4 shield done
   bool expanded_ = false;
   bool elytraOff_ = false; // one click per flight: a second one would put it back on
-  float roll_ = -1.f;      // one stun slam roll per fall
+  float roll_ = -1.f;      // one stun slam roll per hit
   uint64_t seenAttack_ = 0;
+  uint64_t chain_ = 0;     // who we hit and stay on until they are gone
+  uint64_t nearAt_ = 0;    // when that target was last around
+  uint64_t backAt_ = 0;    // the fight is over, the slot goes back at this time
+  bool maceSeen_ = false;  // the mace really was in hand, so another slot now is the player's choice
+  bool hitThisFall_ = false;
+  float lastFall_ = 0.f;   // how deep the last hit fell, 0 = no smash
+  float top_ = 0.f;        // highest point since the ground or the last hit
 
-  void onEnable(Module&) override { reset(); }
+  void onEnable(Module&) override { reset(); chain_ = backAt_ = 0; }
   void onDisable(Module&) override {
-    Game* g = client().game();
-    if (!g) return;
-    normalReach(*g);
-    if (stage_ != 3) swap_.back(*g, client().snap().self);
-    reset();
+    if (Game* g = client().game()) {
+      normalReach(*g);
+      swap_.back(*g, client().snap().self);
+    }
+    reset(); chain_ = backAt_ = 0;
   }
-  void reset() { stage_ = 0; elytraOff_ = false; roll_ = -1.f; swap_.prevSlot = -1; }
+  void reset() { stage_ = 0; elytraOff_ = maceSeen_ = hitThisFall_ = false; roll_ = -1.f; swap_.prevSlot = -1; }
   void normalReach(Game& g) {
     if (expanded_) g.setReach(3.f);
     expanded_ = false;
   }
+  // Nobody left to hit: the slot goes back after its delay.
+  void finish(Module& m, Game& g, const PlayerInfo& me) {
+    normalReach(g);
+    const int slot = invq::wantedSlot();
+    if (swap_.prevSlot >= 0 && invq::originalSlot() >= 0 && slot >= 0 && m.bval("auto-mace-swap-back")) {
+      const uint64_t wait = (uint64_t)m.fval("auto-mace-swap-back-delay");
+      invq::hold(g, me, slot, wait + kHoldMs, this);
+      backAt_ = nowMs() + wait;
+    } else {
+      swap_.keep();
+    }
+    const int prev = swap_.prevSlot;
+    const bool hit = hitThisFall_;
+    reset();
+    swap_.prevSlot = prev;
+    hitThisFall_ = hit;
+    chain_ = 0;
+  }
+  // The one we already hit, while they are alive and around. Ends the chain otherwise.
+  const EntityInfo* chained(Module& m, Game& g, const GameSnapshot& s) {
+    if (!chain_) return nullptr;
+    const PlayerInfo& me = s.self;
+    const EntityInfo* t = byHandle(s, chain_);
+    const uint64_t now = nowMs();
+    const bool around = t && horizDist(me.pos, t->pos) <= 16.f && std::abs(me.pos.y - t->pos.y) <= 48.f;
+    if (around) nearAt_ = now;
+    const bool dead = t && (t->dead || t->health <= 0.f);
+    if (dead || (t && t->friend_) || me.health <= 0.f || !m.bval("auto-mace-keep-macing") || now - nearAt_ > kLostMs) {
+      finish(m, g, me);
+      return nullptr;
+    }
+    // The player picked another slot (to eat, to fly): theirs until the next dive.
+    const int want = invq::originalSlot() >= 0 ? invq::wantedSlot() : -1;
+    if (want >= 0 && isId(me.hotbar[want].itemName, "mace")) {
+      if (me.hotbarIndex == want) maceSeen_ = true;
+      else if (maceSeen_) {
+        swap_.keep();
+        finish(m, g, me);
+        return nullptr;
+      }
+    } else {
+      maceSeen_ = false;
+    }
+    return around ? t : nullptr;
+  }
 
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || client().gameplayPaused()) { maceSeen_ = false; return; }
     const PlayerInfo& me = s.self;
-    if (me.onGround || me.inWater) { // the dive is over, hit or not
+    const bool grounded = me.onGround || me.inWater;
+    if (backAt_) {
+      if (nowMs() < backAt_) return;
+      swap_.back(g, me);
+      backAt_ = 0;
+    }
+    if (grounded) { hitThisFall_ = false; elytraOff_ = false; top_ = me.pos.y; }
+    top_ = std::max(top_, me.pos.y);
+    // What the smash damage is made of. A hit ends the fall for the server, so the next one counts from there.
+    const float fall = grounded ? 0.f : hitThisFall_ ? std::min(me.fallDistance, top_ - me.pos.y) : me.fallDistance;
+
+    const EntityInfo* t = chained(m, g, s);
+    if (backAt_) return;
+    const bool again = chain_ != 0;
+    if (again && !t) return; // out of range for a moment
+    if (!again && grounded) { // the dive is over without a hit
       normalReach(g);
-      if (stage_ != 3) swap_.back(g, me);
+      swap_.back(g, me);
       reset();
       return;
     }
-    const float minFall = std::max(kSmash, m.fval("auto-mace-min-fall-distance"));
-    const float fall = me.fallDistance; // what the smash damage is made of
-    if (stage_ == 2) {
-      if (!back_.elapsed((uint64_t)m.fval("auto-mace-swap-back-delay"))) return;
-      swap_.back(g, me);
-      stage_ = 3;
-    }
-    if (stage_ == 3) { // a hit ends the fall. Thrown up again (Wind Burst): the next fall counts anew
-      if (fall >= kSmash) return;
-      stage_ = 0; roll_ = -1.f;
-    }
     if (invq::originalSlot() < 0) swap_.prevSlot = -1; // the hold ran out, the slot is back
-    if (me.velocity.y >= 0.f) return;
-    const int mace = bestMace(m, s, nullptr, fall);
-    if (mace < 0) return;
-    const EntityInfo* t = below(s, m.fval("auto-mace-horizontal-target-dist"));
+    if (stage_ == 4 && step_.elapsed(5000)) stage_ = 0; // the shield works again by now
+    const bool dropping = !grounded && me.velocity.y < 0.f;
+    if (!again && !dropping) return;
+    if (bestMace(m, s, nullptr, fall) < 0) { if (again) finish(m, g, me); return; }
+    if (!t) t = below(s, m.fval("auto-mace-horizontal-target-dist"));
     if (!t) return;
     const float gap = std::max(0.f, eyeToBox(s, *t) - reach(m));
     const float ticks = gap / std::max(0.1f, -me.velocity.y);
 
-    if (m.bval("auto-mace-takeoff-elytra") && !elytraOff_ && isId(me.gear.armor[1], "elytra") && gap < 12.f) {
+    if (dropping && m.bval("auto-mace-takeoff-elytra") && !elytraOff_ && isId(me.gear.armor[1], "elytra") && gap < 12.f) {
       g.clickSlot(6, 0, "QUICK_MOVE"); // chest slot
       elytraOff_ = true;
     }
-    if (fall < minFall) return;
+    const float minFall = again ? kSmash : std::max(kSmash, m.fval("auto-mace-min-fall-distance"));
+    const bool smash = dropping && fall >= minFall;
+    // Too low for a smash: on the ground, or in a plain jump. Higher up the smash is worth the wait.
+    const bool low = again && !smash && (grounded || (dropping && top_ - t->pos.y < kSmash));
+    if (!again && !smash) return;
 
-    // Item in hand shortly before the hit, not for the whole dive.
+    // Item in hand shortly before the first hit, not for the whole dive. After it the mace stays out.
     const bool trigger = m.bval("auto-mace-trigger");
-    const bool stun = stage_ == 1 || wantsStun(m, s, *t, fall);
+    const bool shield = atk::shieldUp(*t);
+    const bool canHit = smash || (low && m.bval("auto-mace-ground-hits") && gap <= 0.f);
+    const bool stun = canHit && (stage_ == 1 || wantsStun(m, s, *t, fall));
     const float axeTicks = stun ? m.fval("auto-mace-axe-hold-delay") : 0.f;
-    if (ticks > (trigger ? 3.f : 8.f) + axeTicks) return;
+    if (!again && ticks > (trigger ? 3.f : 8.f) + axeTicks) return;
 
     if (stun) {
       if (!swap_.swapTo(g, me, "_axe", kHoldMs)) return; // switch pending
       if (stage_ == 0) { stage_ = 1; step_.reset(); }
-      if (atk::shieldUp(*t)) {
+      if (shield) {
         if (!step_.elapsed((uint64_t)(axeTicks * 50.f)) || !atk::mayAttack(50) || !strike(m, g, s, *t)) return;
         atk::claimShield(t->handle);
       }
       stage_ = 4; // shield down (or lowered by itself): mace, in the same tick if it can be
       seenAttack_ = combat().attackAtMs;
     }
-    const int slot = bestMace(m, s, t, fall + gap);
+    // Another mace would empty the attack charge, so a plain hit takes the one in hand.
+    const bool inHand = isId(me.hotbar[std::clamp(me.hotbarIndex, 0, 8)].itemName, "mace");
+    const int slot = again && !dropping && inHand ? me.hotbarIndex : bestMace(m, s, t, smash ? fall + gap : fall);
     if (swap_.prevSlot < 0) { // the mace comes out now
       swap_.prevSlot = invq::originalSlot() >= 0 ? invq::originalSlot() : me.hotbarIndex;
       seenAttack_ = combat().attackAtMs;
@@ -183,15 +249,25 @@ struct AutoMaceB : Behavior {
       g.setReach(3.f + m.fval("auto-mace-hitbox-expansion"));
       expanded_ = true;
     }
-    if (trigger ? !atk::mayAttack(50) || !strike(m, g, s, *t) : combat().attackAtMs == seenAttack_) return;
-    normalReach(g);
-    if (m.bval("auto-mace-swap-back")) {
-      invq::hold(g, me, slot, (uint64_t)m.fval("auto-mace-swap-back-delay") + kHoldMs, this);
-      stage_ = 2;
-      back_.reset();
-    } else {
-      swap_.keep();
-      stage_ = 3;
+    if (trigger) {
+      if (!canHit || !atk::mayAttack(50)) return;
+      if (!smash && (!inHand || stun || atk::shieldUp(*t) || me.usingItem || me.attackStrength < 0.95f || t->hurtTime > 0)) return;
+      // Right after a hit the game only counts damage above the last one: a shorter fall would be wasted.
+      if (smash && again && t->hurtTime > 0 && fall <= lastFall_) return;
+      if (!strike(m, g, s, *t)) return;
+    } else if (combat().attackAtMs == seenAttack_) {
+      return;
+    }
+    seenAttack_ = combat().attackAtMs;
+    hitThisFall_ = true;
+    top_ = me.pos.y;
+    lastFall_ = smash ? fall : 0.f;
+    stage_ = 0;
+    roll_ = -1.f;
+    chain_ = t->handle;
+    nearAt_ = nowMs();
+    if (!m.bval("auto-mace-keep-macing")) {
+      finish(m, g, me);
     }
   }
 

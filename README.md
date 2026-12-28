@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.29-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.29-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.30-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.30-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.29**
+**Neueste Version: 0.30**
 
-Diagnose: Die Mod schreibt `[Grinch 0.29] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.30] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -138,6 +138,13 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Base Finder, Stash Finder, New Chunks, Tunnel Finder, Cave Traces, Portal Finder, Spawner Finder, Growth Finder, Hidden Light und Entity Traces suchen Spuren in den geladenen Chunks.
 - Find List zeigt die nächsten Funde aller Finder und schreibt sie in `finds.txt`.
 - Die Finder lesen nur, was der Server ohnehin schickt. Meldungen stehen nur in deinem eigenen Chat.
+
+0.30: Auto Mace schlägt weiter.
+- Vorher war nach dem ersten Schlag Schluss, bis du wieder mindestens 3 Blöcke tief gefallen bist. Jetzt bleibt Auto Mace am Gegner, bis er tot oder weg ist, du selbst einen anderen Slot wählst oder das Modul aus ist („Keep Macing“, ab Werk an).
+- Nach dem ersten Treffer reicht jeder Fall ab 1,5 Blöcken für den nächsten Smash, zum Beispiel nach Wind Burst.
+- „Ground Hits“ (ab Werk an): dazwischen voll aufgeladene Schläge vom Boden oder aus einem Sprung, etwa alle 1,6 Sekunden.
+- „Swap Back“ wechselt erst zurück, wenn der Gegner weg ist. Ist „Keep Macing“ aus, wie bisher direkt nach dem Treffer.
+- Schläge, die wegen der kurzen Unverwundbarkeit nach einem Treffer keinen Schaden machen würden, lässt Auto Mace aus.
 
 ![Finder](bilder/finder.png)
 

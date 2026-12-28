@@ -238,7 +238,7 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-loot-min-pearls", "Min Pearls", 5.0f, 1.0f, 10.0f, 1.0f, 0, "Keeps this many pearl stacks and drops the rest."),
   Setting::Key("auto-loot-key", "Key", 0, "Press to run the loot routine."),
   }));
-  mm.add(Module("auto-mace", "Auto Mace", "Takes out the mace just before you land on someone, and hits", Category::Combat, Behavior::create("auto-mace"), {
+  mm.add(Module("auto-mace", "Auto Mace", "Takes out the mace just before you land on someone, and keeps hitting until they are gone", Category::Combat, Behavior::create("auto-mace"), {
   Setting::Float("auto-mace-horizontal-target-dist", "Horizontal Target Dist", 5.0f, 0.0f, 6.0f, 1.0f, 0, "Swaps only with a target within this horizontal distance (blocks)."),
   Setting::Float("auto-mace-min-fall-distance", "Min Fall Distance", 3.0f, 0.0f, 100.0f, 1.0f, 0, "Swaps to the mace only after falling this far (blocks). A smash needs at least 1.5."),
   Setting::Bool("auto-mace-stun-slam", "Stun Slam", false, "Breaks a raised shield with the axe, then maces."),
@@ -250,11 +250,13 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-mace-axe-hold-delay", "Axe Hold Delay", 0.0f, 0.0f, 10.0f, 1.0f, 0, "Holds the axe visibly this many ticks before hitting. 2–4 reads as legit."),
   Setting::Bool("auto-mace-breach-check", "Best Mace", true, "Picks the mace that hits hardest: Breach on short falls against armor, Density on long ones."),
   Setting::Bool("auto-mace-trigger", "Trigger", true, "Attacks with the mace automatically."),
+  Setting::Bool("auto-mace-keep-macing", "Keep Macing", true, "Stays on the target after the first hit until they are dead or gone, you pick another slot, or the module is off."),
+  Setting::Bool("auto-mace-ground-hits", "Ground Hits", true, "Between two smashes: fully charged mace hits from the ground or a jump."),
   Setting::Bool("auto-mace-silent-aim", "Silent Aim", false, "Aims at the target server-side; your camera never moves."),
   Setting::Float("auto-mace-max-yaw", "Max Yaw", 180.0f, 0.0f, 180.0f, 1.0f, 0, "Caps silent aim at this yaw offset from your view (degrees)."),
   Setting::Bool("auto-mace-takeoff-elytra", "Takeoff Elytra", false, "Unequips the elytra when diving on a maceable target."),
-  Setting::Bool("auto-mace-swap-back", "Swap Back", true, "Returns to the previous slot after the mace hit lands."),
-  Setting::Float("auto-mace-swap-back-delay", "Swap Back Delay", 50.0f, 0.0f, 500.0f, 1.0f, 0, "Waits this long after the hit before swapping back (ms)."),
+  Setting::Bool("auto-mace-swap-back", "Swap Back", true, "Returns to the previous slot once the target is gone (Keep Macing off: after the hit)."),
+  Setting::Float("auto-mace-swap-back-delay", "Swap Back Delay", 50.0f, 0.0f, 500.0f, 1.0f, 0, "Waits this long before swapping back (ms)."),
   Setting::Bool("auto-mace-expand-hitbox", "Expand Hitbox", false, "Grows the target hitbox for the hit. Easier hits, higher flag risk."),
   Setting::Float("auto-mace-hitbox-expansion", "Hitbox Expansion", 0.5f, 0.0f, 5.0f, 0.05f, 2, "Expands the target hitbox by this amount (blocks)."),
   }));
