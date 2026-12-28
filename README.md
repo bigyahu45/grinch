@@ -7,15 +7,15 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.27-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.27-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.28-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.28-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – die EXE für Windows
   - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
 
-**Neueste Version: 0.27**
+**Neueste Version: 0.28**
 
-Diagnose: Die Mod schreibt `[Grinch 0.27] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.28] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -124,6 +124,13 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 0.27: Seitentasten der Maus.
 - Makros: Die Seitentasten (Mouse 4 bis Mouse 8) lassen sich als Starttaste und als Schritt eintragen, genau wie eine Taste: Feld anklicken, Seitentaste drücken.
 - Dasselbe gilt für die Tasten der Module und die Menütaste.
+
+0.28: Insta Cart: ein Tastendruck, ein Wagen.
+- Neues Combat-Modul „Insta Cart“ mit „Trigger Key“ (Taste oder Seitentaste der Maus): legt dort, wo du hinschaust, Schiene und TNT-Wagen und sprengt ihn mit einem brennenden Pfeil. Danach geht es zurück auf deinen Slot.
+- In die Hotbar gehören Schiene, TNT-Wagen und Bogen oder geladene Armbrust. Hat die Waffe kein Flame (Flamme), muss auch ein Feuerzeug hinein, denn nur ein brennender Pfeil zündet den Wagen.
+- „Arrow first“ (ab Werk): Schiene und Wagen erscheinen erst, wenn der Pfeil schon fliegt. „Safe“ verhindert Explosionen, die dich töten könnten.
+- Fehlt etwas, sagt Grinch was.
+- Auto Cart: „Trigger Bind“ schießt jetzt auch wirklich. Vorher legte es nur Schiene und Wagen hin. „Switch Delay“ und „Min Charge“ gelten dafür.
 
 ## Grinch.exe
 ![Fenster](bilder/exe.png)

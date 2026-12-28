@@ -24,6 +24,7 @@ enum class EntKind : uint8_t {
 struct GearInfo {
   std::string armor[4];   // head, chest, legs, feet
   int protection = 0, fireProt = 0, featherFall = 0, projProt = 0, blastProt = 0;
+  bool flame = false;
   int sharpness = 0, power = 0, density = 0, breach = 0;
   int strength = 0, weakness = 0; // effect level (amplifier + 1), 0 = none
 };
@@ -81,6 +82,8 @@ struct ItemStackInfo {
   bool block = false;      // a BlockItem: it can be placed
   bool empty = true;
   int density = 0, breach = 0; // maces only
+  bool flame = false;          // bows and crossbows
+  bool charged = false;        // crossbows
 };
 
 struct PlayerInfo {

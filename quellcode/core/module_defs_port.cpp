@@ -146,8 +146,8 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-cart-switch-delay", "Switch Delay", 2.0f, 0.0f, 20.0f, 1.0f, 0, "Waits this many ticks between rail, cart, and weapon steps."),
   Setting::Float("auto-cart-bow-back-delay", "Bow Back Delay", 0.0f, 0.0f, 20.0f, 1.0f, 0, "Waits this many ticks before swapping back after a post-shot placement."),
   Setting::Float("auto-cart-min-charge", "Min Charge", 1.0f, 1.0f, 20.0f, 1.0f, 0, "Charges the bow this many ticks before the trigger releases. 20 = full."),
-  Setting::Float("auto-cart-arc", "Arc", 20.0f, 0.0f, 100.0f, 1.0f, 0, "Shot curvature for trigger shots: 0 = flattest arc that reaches, 100 = highest lob. Only picks among arcs that still land on the target."),
-  Setting::Key("auto-cart-trigger-bind", "Trigger Bind", 0, "Press to place rail and cart, then fire your bow or crossbow."),
+  Setting::Float("auto-cart-arc", "Arc", 20.0f, 0.0f, 100.0f, 1.0f, 0, "No effect yet: trigger shots always take the flat arc, because a high lob misses too often."),
+  Setting::Key("auto-cart-trigger-bind", "Trigger Bind", 0, "Press to place rail and cart, then fire your bow or crossbow at it. Needs Flame on the bow, or flint and steel."),
   Setting::Float("auto-cart-overload", "Overload", 1.0f, 1.0f, 4.0f, 1.0f, 0, "Stacks this many TNT carts on the rail when Overload Bind is used. 1 = off."),
   Setting::Key("auto-cart-overload-bind", "Overload Bind", 0, "Press to fire toward your aim, then stack the carts at the predicted landing while the arrow is airborne. Or HOLD it while pressing Trigger Bind / while shooting to stack that placement."),
   Setting::Float("auto-cart-overload-delay-min", "Overload Delay min", 50.0f, 0.0f, 1000.0f, 1.0f, 0, "Random wait in this range (ms) between stacked carts. Re-rolled per cart. Raise if your server flags fast placements."),
@@ -164,6 +164,16 @@ void register_port_modules(ModuleManager& mm) {
   Setting::Float("auto-cart-silent-aim-fov", "Silent Aim FOV", 180.0f, 0.0f, 180.0f, 1.0f, 0, "Caps silent aim at this yaw offset per tick (degrees)."),
   Setting::Bool("auto-cart-render-path", "Render Path", true, "Highlights the predicted landing block while a bow is drawn."),
   Setting::Color("auto-cart-render-color", "Render Color", 0xFF8376FCu, "Sets the landing highlight color."),
+  }));
+  mm.add(Module("insta-cart", "Insta Cart", "One key: rail, TNT cart and a burning arrow where you aim", Category::Combat, Behavior::create("insta-cart"), {
+  Setting::Key("insta-cart-trigger-key", "Trigger Key", 0, "Press to blow up a cart where you aim. Rail, TNT minecart and weapon belong in the hotbar, and flint and steel if the weapon has no Flame."),
+  Setting::Enum("insta-cart-weapon", "Weapon", {"Auto","Bow","Crossbow"}, 0, "Auto takes a loaded crossbow if there is flint and steel, otherwise the bow."),
+  Setting::Enum("insta-cart-order", "Order", {"Arrow first","Cart first"}, 0, "Bow only. Arrow first: rail and cart appear while the arrow is in the air, so nobody can break them."),
+  Setting::Float("insta-cart-bow-charge", "Bow Charge", 6.0f, 4.0f, 20.0f, 1.0f, 0, "Draws the bow for this many ticks, longer when the arrow would not get there. 20 = full. A faster arrow makes a bigger blast."),
+  Setting::Float("insta-cart-switch-delay", "Switch Delay", 0.0f, 0.0f, 10.0f, 1.0f, 0, "Waits this many ticks between the steps."),
+  Setting::Bool("insta-cart-safe", "Safe", true, "Does nothing when the blast could kill you and there is no totem in your offhand."),
+  Setting::Bool("insta-cart-swap-back", "Swap Back", true, "Returns to the slot you were holding."),
+  Setting::Bool("insta-cart-render", "Render", true, "Marks the spot while it runs.")
   }));
   mm.add(Module("auto-crystal", "Auto Crystal", "Automatically places and explodes crystals", Category::Combat, Behavior::create("auto-crystal"), {
   Setting::Bool("auto-crystal-in-air", "In Air", false, "Keeps placing while airborne instead of timing out."),

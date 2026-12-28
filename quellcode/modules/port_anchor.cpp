@@ -1426,11 +1426,289 @@ inline void trackPlacedCarts(const GameSnapshot& s) {
                          [now](const std::pair<Vec3, uint64_t>& r) { return now - r.second > 10000; }),
                        carts().recent.end());
 }
+
+// One press, the whole cart: rail, TNT cart and a burning arrow onto it.
+// Only a burning arrow sets off a TNT cart: Flame on the weapon, or a fire in front of the cart that the arrow flies through.
+struct CartShot {
+  struct Plan {
+    std::string name;            // for messages
+    int weapon = 0;              // 0 whatever works, 1 bow, 2 crossbow
+    float charge = 6.f;          // bow, ticks
+    bool arrowFirst = false;     // bow: rail and cart appear while the arrow is in the air
+    uint64_t stepMs = 0;
+    bool swapBack = true, safe = true;
+  };
+  enum Phase { Idle, Light, Rail, Seek, Draw, Fly, Settle };
+  Vec3 cell;                     // where the cart goes
+
+  bool busy() const { return phase_ != Idle; }
+  Phase phase() const { return phase_; }
+
+  bool start(Game& g, const GameSnapshot& s, const Plan& plan) {
+    if (busy()) return false;
+    plan_ = plan;
+    if (!findCell(g, s)) return say("aim at a block within reach");
+    if (!railThere(g) && hotbarFind(s.self, "rail") < 0) return say("no rail in the hotbar");
+    if (hotbarFind(s.self, "tnt_minecart") < 0) return say("no TNT minecart in the hotbar");
+    if (!pickWeapon(g, s)) return false;
+    if (!crossbow_) {
+      // the arrow has to reach the cart (through the fire): pull further back until it does
+      float yaw, pitch;
+      while (!solve(g, s, target(s), plan_.charge, true, yaw, pitch))
+        if ((plan_.charge += 2.f) > 20.f) return say("the arrow cannot get there");
+    } else if (fire_ && !crossesFire(s.self.eye - Vec3(0, .1f, 0), center())) return say("the arrow would miss the fire");
+    // a TNT cart blows up with 4 plus up to 1.5 times the speed of the arrow: count on the worst
+    const float f = plan_.charge / 20.f, worst = 4.f + 1.5f * (crossbow_ ? 3.15f : f * f + 2.f * f);
+    if (plan_.safe && !contains(s.self.offhand.itemName, "totem_of_undying") &&
+        blastDamage(g, s, center(), worst, blastSelf(s)) >= s.self.health + s.self.absorption) return say("too close, this could kill you");
+    yaw_ = s.self.yaw; pitch_ = s.self.pitch;
+    drawing_ = turned_ = false;
+    to(fire_ && !contains(itemAt(g, fireCell_), "fire") ? Light : plan_.arrowFirst && !crossbow_ ? Draw : Rail);
+    begun_ = 0;
+    tick(g, s);
+    return true;
+  }
+
+  void cancel(Game& g, const GameSnapshot& s) {
+    if (!busy()) return;
+    invq::release(g, s.self); // another slot first: that way the bow does not fire
+    if (drawing_) g.setKey(keys::K_MOUSE_RIGHT, false);
+    drawing_ = false;
+    phase_ = Idle;
+  }
+
+  void tick(Game& g, const GameSnapshot& s) {
+    if (!busy()) return;
+    if (since_.elapsed(2500)) { say("took too long"); cancel(g, s); return; }
+    switch (phase_) {
+    case Light: {
+      if (begun_++ && !since_.elapsed(plan_.stepMs)) return;
+      Swapper lighter;
+      if (!lighter.swapTo(g, s.self, "flint_and_steel")) return; // switch pending
+      useOnTop(g, fireCell_ + Vec3(0, -1, 0));
+      to(plan_.arrowFirst && !crossbow_ ? Draw : Rail);
+      break;
+    }
+    case Rail: {
+      if (!since_.elapsed(plan_.stepMs)) return;
+      if (!railThere(g)) {
+        Swapper rail;
+        if (!rail.swapTo(g, s.self, "rail")) return;
+        if (!placeAt(g, cell)) { say("no room for the rail"); cancel(g, s); return; }
+        if (plan_.stepMs && !plan_.arrowFirst) { since_.reset(); return; } // the cart comes a step later
+      }
+      Swapper cart;
+      if (!cart.swapTo(g, s.self, "tnt_minecart")) return;
+      useOnTop(g, cell);
+      carts().recent.push_back({ cell, nowMs() });
+      to(plan_.arrowFirst && !crossbow_ ? Settle : Seek);
+      break;
+    }
+    case Seek: // the cart is there once the server says so
+      if (cartHere(s) && since_.elapsed(plan_.stepMs)) to(Draw);
+      else if (since_.elapsed(800)) { say("the cart was not placed"); cancel(g, s); }
+      break;
+    case Draw:
+      if (crossbow_) {
+        if (!invq::hold(g, s.self, slot_, 600)) return;
+        float yaw, pitch;
+        anglesTo(s.self.eye, target(s), yaw, pitch);
+        aimAction(yaw, pitch);
+        g.useItem();
+        silentRestore(s);
+        to(Settle);
+        return;
+      }
+      drawBow(g, s);
+      break;
+    case Fly: // the bow is let go in the next game tick: another slot before that would keep the arrow
+      if (s.self.usingItem) return;
+      turnBack(s);
+      to(plan_.arrowFirst ? Rail : Settle);
+      if (plan_.arrowFirst) { plan_.stepMs = 0; tick(g, s); } // no time to lose, the arrow is on its way
+      break;
+    case Settle:
+      if (!since_.elapsed(100)) return;
+      if (plan_.swapBack) invq::release(g, s.self); else invq::keep();
+      phase_ = Idle;
+      break;
+    case Idle: break;
+    }
+  }
+
+private:
+  Plan plan_;
+  Phase phase_ = Idle;
+  Timer since_;
+  Vec3 fireCell_;
+  int slot_ = -1, begun_ = 0;
+  bool crossbow_ = false, fire_ = false, drawing_ = false, turned_ = false;
+  uint64_t drawnAt_ = 0;
+  float yaw_ = 0, pitch_ = 0, aimYaw_ = 0, aimPitch_ = 0;
+
+  bool say(const std::string& why) { client().notify(plan_.name + ": " + why, theme::ORANGE); return false; }
+  void to(Phase p) { phase_ = p; since_.reset(); }
+  Vec3 center() const { return cell + Vec3(.5f, .4f, .5f); }
+  bool railThere(Game& g) const { return contains(itemAt(g, cell), "rail"); }
+
+  bool findCell(Game& g, const GameSnapshot& s) {
+    Vec3 none(0, -9999, 0);
+    cell = none;
+    const bool open = lookPlaceCell(g, s, cell);
+    if (cell.y == none.y || (!open && !railThere(g))) return false;
+    for (int i = 0; i < 3 && !solidAt(g, cell + Vec3(0, -1, 0)); i++) cell.y -= 1.f; // aimed at a wall: the floor below
+    if (!solidAt(g, cell + Vec3(0, -1, 0)) || (!airAt(g, cell) && !railThere(g))) return false;
+    return s.self.eye.distTo(cell + Vec3(.5f, 0, .5f)) <= 4.5f;
+  }
+
+  bool pickWeapon(Game& g, const GameSnapshot& s) {
+    const PlayerInfo& p = s.self;
+    int bow = -1, cross = -1;
+    for (int i = 0; i < 9; i++) {
+      const ItemStackInfo& it = p.hotbar[i];
+      if (it.empty) continue;
+      if (isId(it.itemName, "bow") && (bow < 0 || (it.flame && !p.hotbar[bow].flame))) bow = i;
+      if (isId(it.itemName, "crossbow") && it.charged && cross < 0) cross = i;
+    }
+    const bool lighter = hotbarFind(p, "flint_and_steel") >= 0;
+    auto arrows = [&] {
+      auto arrow = [](const ItemStackInfo& it) { return !it.empty && contains(it.itemName, "arrow"); };
+      return p.gameMode == 1 || arrow(p.offhand) || std::any_of(std::begin(p.hotbar), std::end(p.hotbar), arrow) || std::any_of(std::begin(p.mainInv), std::end(p.mainInv), arrow);
+    };
+    const bool haveBow = plan_.weapon != 2 && bow >= 0, haveCross = plan_.weapon != 1 && cross >= 0;
+    if (!haveBow && !haveCross) return say(plan_.weapon == 2 ? "no loaded crossbow in the hotbar" : plan_.weapon == 1 ? "no bow in the hotbar" : "no bow or loaded crossbow in the hotbar");
+    const bool useBow = haveBow && arrows();
+    if (!useBow && !haveCross) return say("no arrows");
+    // a loaded crossbow is the quickest, but it always needs the fire
+    crossbow_ = haveCross && (lighter || !useBow);
+    slot_ = crossbow_ ? cross : bow;
+    fire_ = !p.hotbar[slot_].flame;
+    if (!fire_) return true;
+    Vec3 to(s.self.pos.x - (cell.x + .5f), 0, s.self.pos.z - (cell.z + .5f));
+    fireCell_ = cell;
+    if (std::abs(to.x) >= std::abs(to.z)) fireCell_.x += to.x > 0 ? 1.f : -1.f; else fireCell_.z += to.z > 0 ? 1.f : -1.f;
+    if (contains(itemAt(g, fireCell_), "fire")) return true;
+    if (!lighter) return say("needs a Flame bow, or flint and steel in the hotbar");
+    if (cellHasPlayer(s, fireCell_)) return say("too close, no room for the fire");
+    if (!airAt(g, fireCell_) || !solidAt(g, fireCell_ + Vec3(0, -1, 0))) return say("no room for the fire in front of it");
+    return true;
+  }
+
+  const EntityInfo* cartHere(const GameSnapshot& s) const {
+    for (auto& e : s.entities)
+      if (!e.dead && e.kind != EntKind::Item && contains(e.typeName, "tnt_minecart") && blockCoord(e.pos + Vec3(0, .1f, 0)).distTo(cell) < 1.1f) return &e;
+    return nullptr;
+  }
+  Vec3 target(const GameSnapshot& s) const {
+    const EntityInfo* c = cartHere(s);
+    return c ? c->pos + Vec3(0, .35f, 0) : center();
+  }
+  bool inFire(const Vec3& p) const { return blockCoord(p).distTo(fireCell_) < .5f; }
+  bool crossesFire(const Vec3& a, const Vec3& b) const {
+    for (int i = 0; i <= 40; i++) if (inFire(a + (b - a) * (i / 40.f))) return true;
+    return false;
+  }
+
+  // the arrow's way: does it come through the fire and onto p, with nothing solid between?
+  bool lands(Game* g, const Vec3& eye, float yaw, float pitch, float charge, const Vec3& p) const {
+    const float f = std::min(1.f, charge / 20.f);
+    Vec3 a = eye - Vec3(0, .1f, 0), v = mcLookDir(yaw, pitch) * (f * f + 2.f * f);
+    bool lit = !fire_;
+    for (int i = 0; i < 60; i++) {
+      const float len = std::max(.01f, v.length());
+      const int n = std::max(1, (int)std::ceil(len / .2f));
+      for (int k = 0; k < n; k++) {
+        const Vec3 q = a + v * ((float)k / n);
+        lit = lit || inFire(q);
+        if (std::abs(q.x - p.x) < .4f && std::abs(q.z - p.z) < .4f && std::abs(q.y - p.y) < .3f) return lit;
+        if (g && solidAt(*g, blockCoord(q))) return false;
+      }
+      a = a + v; v = v * .99f; v.y -= .05f;
+      if (a.y < p.y - 2.f) return false;
+    }
+    return false;
+  }
+  // The middle of the flat range of angles that hit. A high lob would miss: there one degree of
+  // the bow's own spread already moves the landing by half a block.
+  bool solve(Game& g, const GameSnapshot& s, const Vec3& p, float charge, bool blocks, float& yaw, float& pitch) const {
+    float direct;
+    anglesTo(s.self.eye, p, yaw, direct);
+    float from = 0, last = 0;
+    bool in = false;
+    for (float a = std::min(89.f, direct + 4.f); a >= -88.f; a -= .5f) {
+      const bool hit = lands(nullptr, s.self.eye, yaw, a, charge, p);
+      if (hit && !in) from = a;
+      if (hit) last = a;
+      if (in && !hit) {
+        const float mid = (from + last) * .5f;
+        if (!blocks || lands(&g, s.self.eye, yaw, mid, charge, p)) { pitch = mid; return true; }
+      }
+      in = hit;
+    }
+    return false;
+  }
+
+  void drawBow(Game& g, const GameSnapshot& s) {
+    if (!invq::hold(g, s.self, slot_, 2600)) return;
+    if (!drawing_) { g.setKey(keys::K_MOUSE_RIGHT, true); drawing_ = true; drawnAt_ = 0; }
+    float yaw, pitch;
+    if (solve(g, s, target(s), plan_.charge, false, yaw, pitch)) { // you may have moved
+      aimYaw_ = yaw; aimPitch_ = pitch; turned_ = true;
+      rot::write(yaw, pitch, rot::Prio::Critical);
+    }
+    if (!s.self.usingItem) {
+      if (since_.elapsed(700)) { say("the bow could not be drawn"); cancel(g, s); }
+      return;
+    }
+    if (!drawnAt_) drawnAt_ = nowMs();
+    const bool aimed = turned_ && std::abs(wrapDegrees(s.self.yaw - aimYaw_)) < 1.f && std::abs(s.self.pitch - aimPitch_) < 1.f;
+    if (!aimed || nowMs() - drawnAt_ < (uint64_t)(plan_.charge * 50.f)) return;
+    g.setKey(keys::K_MOUSE_RIGHT, false); // lets the arrow go
+    drawing_ = false;
+    to(Fly);
+  }
+  // your view goes back to where you looked, unless you moved it yourself
+  void turnBack(const GameSnapshot& s) {
+    if (turned_ && std::abs(wrapDegrees(s.self.yaw - aimYaw_)) < 1.f && std::abs(s.self.pitch - aimPitch_) < 1.f) rot::write(yaw_, pitch_, rot::Prio::Critical);
+    turned_ = false;
+  }
+};
+
+// Insta Cart: hold nothing, just press the key.
+struct InstaCartB : Behavior {
+  KeyEdge key_;
+  CartShot shot_;
+  void onDisable(Module&) override { if (Game* g = client().game()) shot_.cancel(*g, client().snap()); }
+  void tick(Module& m, Game& g, const GameSnapshot& s) override {
+    if (!m.enabled.load()) return;
+    if (!s.inGame || client().gameplayPaused()) { shot_.cancel(g, s); return; }
+    const int k = m.kval("insta-cart-trigger-key");
+    if (k && key_.pressed(k)) {
+      CartShot::Plan p;
+      p.name = m.name;
+      p.weapon = m.ival("insta-cart-weapon");
+      p.arrowFirst = m.enumVal("insta-cart-order") == "Arrow first";
+      p.charge = m.fval("insta-cart-bow-charge");
+      p.stepMs = (uint64_t)(m.fval("insta-cart-switch-delay") * 50.f);
+      p.swapBack = m.bval("insta-cart-swap-back");
+      p.safe = m.bval("insta-cart-safe");
+      shot_.start(g, s, p);
+    } else shot_.tick(g, s);
+  }
+  void draw2D(Module& m, const GameSnapshot& s, DrawList& dl) override {
+    if (!m.enabled.load() || !m.bval("insta-cart-render") || !shot_.busy()) return;
+    Vec2 a;
+    if (!w2s(s, shot_.cell + Vec3(.5f, .4f, .5f), a)) return;
+    dl.rectOutline(Vec2(a.x - 10, a.y - 10), Vec2(a.x + 10, a.y + 10), theme::accent(), 1.5f, 0.f);
+  }
+};
+REGISTER_BEHAVIOR(InstaCartB, "insta-cart");
 } // namespace
 
 namespace {
 struct AutoCartB : Behavior {
   KeyEdge trigger_, overload_;
+  CartShot shot_; // the trigger
   Timer step_, odelay_;
   int stage_ = 0; // 0 idle, 1 placed
   bool aimed_ = false; Vec3 aim_; // where the drawn bow would hit, for the highlight
@@ -1438,6 +1716,7 @@ struct AutoCartB : Behavior {
   uint64_t drawnAt_ = 0, want_ = 0; // bow drawn since, placing until
   Vec3 spot_;
   int stacked_ = 0;
+  void onDisable(Module&) override { if (Game* g = client().game()) shot_.cancel(*g, client().snap()); }
   void onEnable(Module&) override { stage_ = 0; stacked_ = 0; drawnAt_ = want_ = bowBackAt_ = 0; aimed_ = false; }
   static float bowPower(float charge) { return charge * charge + charge * 2.f; } // blocks per tick
   // does an arrow shot like this pass through p?
@@ -1469,11 +1748,20 @@ struct AutoCartB : Behavior {
   }
   void tick(Module& m, Game& g, const GameSnapshot& s) override {
     if (!m.enabled.load()) return;
-    if (!s.inGame || client().gameplayPaused()) return;
+    if (!s.inGame || client().gameplayPaused()) { shot_.cancel(g, s); return; }
     int tb = m.kval("auto-cart-trigger-bind");
     int ob = m.kval("auto-cart-overload-bind");
     bool trig = tb ? trigger_.pressed(tb) : false;
     bool hold = ob ? overload_.held(ob) : false;
+    if (trig && !shot_.busy()) { // rail, cart and the shot; without a weapon for it the rail and the cart alone
+      CartShot::Plan p;
+      p.name = m.name;
+      p.charge = std::max(4.f, m.fval("auto-cart-min-charge"));
+      p.stepMs = (uint64_t)(m.fval("auto-cart-switch-delay") * 50.f);
+      p.swapBack = m.bval("auto-cart-switch-back-to-bow");
+      if (shot_.start(g, s, p)) { stage_ = 1; stacked_ = 1; spot_ = shot_.cell; step_.reset(); trig = false; }
+    } else shot_.tick(g, s);
+    if (shot_.busy()) { drawnAt_ = 0; aimed_ = false; return; }
     // the moment a drawn bow is let go: place where the arrow comes down (or on trigger)
     bool drawing = holdingBow(s) && s.self.usingItem;
     if (drawing && !drawnAt_) drawnAt_ = nowMs();

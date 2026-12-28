@@ -32,6 +32,8 @@ JC(Ds); // damage events
 // config lookup) would dereference a stale ref frames later. Promote to global.
 static jclass C_Iterable = nullptr, C_Iterator = nullptr, C_GameProfile = nullptr, C_NettyChannel = nullptr, C_List = nullptr;
 static jclass C_Bki = nullptr; // BlockItem
+static jclass C_Cbi = nullptr; // CrossbowItem
+static jmethodID SM_Cbi_isCharged = nullptr;
 static jclass C_Double = nullptr, C_Gpr = nullptr, C_NettyConfig = nullptr;
 static jclass C_Integer = nullptr; // boxed Integer -> intValue for state property reads
 static jclass C_UUID = nullptr;    // UUID.version() for anti-bot
@@ -266,6 +268,8 @@ bool init() {
   C_Integer = gref("java/lang/Integer");
   M_Integer_intValue = C_Integer ? mth(C_Integer, "intValue", "()I") : nullptr;
   C_UUID = gref("java/util/UUID");
+  C_Cbi = gref("net/minecraft/class_1764");
+  SM_Cbi_isCharged = C_Cbi ? smth(C_Cbi, "method_7781", "(Lnet/minecraft/class_1799;)Z") : nullptr; // optional: Insta Cart
   M_UUID_version = C_UUID ? mth(C_UUID, "version", "()I") : nullptr; // optional: anti-bot UUID check
   M_Iterable_iterator = mth(C_Iterable, "iterator", "()Ljava/util/Iterator;");
   M_Iterator_hasNext = mth(C_Iterator, "hasNext", "()Z");
@@ -688,6 +692,7 @@ static void readEnchants(jobject st, GearInfo& g) {
     else if (n == "minecraft:power") g.power += lvl;
     else if (n == "minecraft:density") g.density += lvl;
     else if (n == "minecraft:breach") g.breach += lvl;
+    else if (n == "minecraft:flame") g.flame = true;
     if (holder) e->DeleteLocalRef(holder);
     e->DeleteLocalRef(entry);
   }
@@ -829,6 +834,13 @@ static ItemStackInfo readStack(jobject stack) {
     readEnchants(stack, g);
     r.density = g.density; r.breach = g.breach;
   }
+  const bool crossbow = isId(r.itemName, "crossbow");
+  if (r.enchanted && (crossbow || isId(r.itemName, "bow"))) {
+    GearInfo g;
+    readEnchants(stack, g);
+    r.flame = g.flame;
+  }
+  if (crossbow && SM_Cbi_isCharged) { r.charged = e->CallStaticBooleanMethod(C_Cbi, SM_Cbi_isCharged, stack); clearEx(); }
   jobject hover = callObj(stack, M_Is_getHoverName);
   if (hover) {
     jstring s = (jstring)e->CallObjectMethod(hover, M_Cmp_getString, (jint)256); // getString(int maxLength)

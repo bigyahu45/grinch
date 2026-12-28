@@ -220,6 +220,7 @@ static const char* missingKey(const Module& m) {
   if (m.id == "auto-soup" && m.enumVal("auto-soup-mode") == "Manual" && none({"auto-soup-key"})) return "Key";
   if (m.id == "refill" && !m.bval("refill-auto-refill") && none({"refill-refill-key"})) return "Refill key";
   if (m.id == "cart-refill" && m.enumVal("cart-refill-mode") == "Keybind" && none({"cart-refill-refill-key"})) return "Refill Key";
+  if (m.id == "insta-cart" && none({"insta-cart-trigger-key"})) return "Trigger Key";
   if (m.id == "macros" && none({"macros-projectile", "macros-pearl", "macros-golden-head", "macros-golden-apple", "macros-health-potion"})) return "Pearl";
   return nullptr;
 }
