@@ -121,6 +121,45 @@ int main() {
     CHECK(!ImGui::IsKeyDown(ImGuiKey_Escape) && gameKeys == before + 1);
   }
 
+  // side buttons are keys: they start macros, can be picked in the menu and be the menu key
+  {
+    client().handleMouseButton(0, false); // what the checks above left down
+    const int before = gameMouse;
+    Macro& m = client().macros.add();
+    const int id = m.id;
+    m.key = keys::K_MOUSE_4;
+    m.delayMin = m.delayMax = 0;
+    m.steps = { { MacroStep::Press, keys::K_MOUSE_5 } };
+    PlayerInfo self;
+    uint64_t now = 1000;
+    auto step = [&] { client().macros.frame(now += 60, false, self, [](int k) { return client().keyDown(k); }, client().sendKey); };
+    gMouse(W(), 3, gl::PRESS, 0);
+    CHECK(gameMouse == before + 1 && client().keyDown(keys::K_MOUSE_4) && !client().keyDown(keys::K_MOUSE_5));
+    step();
+    CHECK(client().macros.running(id) && gameMouse == before + 2); // the step reached the game as a mouse button
+    gMouse(W(), 3, 0, 0);
+    for (int i = 0; i < 4; i++) step();
+    CHECK(gameMouse == before + 4 && !client().macros.running(id) && !client().keyDown(keys::K_MOUSE_4));
+    client().macros.remove(id);
+
+    client().setMenuOpen(true);
+    const uint64_t seq = client().keySeq.load();
+    gMouse(W(), 4, gl::PRESS, 0); gMouse(W(), 4, 0, 0);
+    CHECK(client().keySeq.load() == seq + 1 && client().lastKey.load() == keys::K_MOUSE_5 && gameMouse == before + 4);
+    client().setMenuOpen(false);
+
+    const int key = client().menuKey;
+    client().menuKey = keys::K_MOUSE_5;
+    client().menuTyping = true; // not a letter for a text field
+    gMouse(W(), 4, gl::PRESS, 0); gMouse(W(), 4, 0, 0);
+    CHECK(client().menuOpen.load());
+    gMouse(W(), 4, gl::PRESS, 0); gMouse(W(), 4, 0, 0);
+    CHECK(!client().menuOpen.load() && gameMouse == before + 4);
+    client().menuTyping = false;
+    client().menuKey = key;
+    CHECK(keys::name(keys::K_MOUSE_4) == "Mouse 4" && keys::name(keys::K_MOUSE_8) == "Mouse 8");
+  }
+
   // the game re-registers its own key callback: refreshInput re-chains in front of it
   gKey = game2Key;
   internal::refreshInput(W());

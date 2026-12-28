@@ -125,7 +125,7 @@ void Client::handleKey(int glfwKey, bool down, bool gameInput) {
   lastKey.store(glfwKey);   // bind-capture reads this even while the menu is open
   keySeq.fetch_add(1);
 
-  const bool typed = menuTyping.load() && glfwKey < keys::K_ESCAPE; // a letter for a text field of the menu
+  const bool typed = menuTyping.load() && glfwKey < keys::K_ESCAPE && !keys::isMouse(glfwKey); // a letter for a text field of the menu
   // While chat, an inventory or any other screen is open every key belongs to it.
   if (screenOpen.load() && !menuOpen.load()) return;
 

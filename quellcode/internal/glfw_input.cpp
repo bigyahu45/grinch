@@ -184,8 +184,10 @@ void onMouseButton(Window* w, int button, int action, int mods) {
         client().handleMouseButton(button, false);
       }
     }
-    const bool known = button >= 0 && button < 8;
-    bool toMenu = client().menuOpen.load();
+    const bool known = button >= 0 && button < 8, wasOpen = client().menuOpen.load();
+    // a side button is a key like any other: starts macros, toggles modules, can be picked in the menu
+    if (known && button >= 3) client().handleKey(keys::K_MOUSE_LEFT + button, down, !wasOpen);
+    bool toMenu = wasOpen || client().menuOpen.load();
     if (known && down) g_menuButton[button] = toMenu;
     else if (known) { toMenu = g_menuButton[button]; g_menuButton[button] = false; }
     if (toMenu) {
@@ -241,7 +243,7 @@ void sendGameKey(int key, bool down) {
   if (held(keys::K_LEFT_SHIFT) || held(keys::K_RIGHT_SHIFT)) mods |= MOD_SHIFT;
   if (held(keys::K_LEFT_CONTROL) || held(keys::K_RIGHT_CONTROL)) mods |= MOD_CONTROL;
   if (held(keys::K_LEFT_ALT) || held(keys::K_RIGHT_ALT)) mods |= MOD_ALT;
-  if (key >= keys::K_MOUSE_LEFT && key <= keys::K_MOUSE_MIDDLE) g_mouse.forward(g_window, key - keys::K_MOUSE_LEFT, down ? PRESS : 0, mods);
+  if (keys::isMouse(key)) g_mouse.forward(g_window, key - keys::K_MOUSE_LEFT, down ? PRESS : 0, mods);
   else g_key.forward(g_window, key, 0, down ? PRESS : 0, mods);
 }
 

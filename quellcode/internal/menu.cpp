@@ -242,7 +242,7 @@ static void keyControl(const std::string& id, int* key, float right, float y, fl
   ImGui::PopID();
   const bool hov = ImGui::IsItemHovered();
   drawKey(ImGui::GetWindowDrawList(), p, w, label, *key || hov ? kText : kFaint, hov, capturing);
-  if (hov && !capturing && hoverDelay()) tooltip("Click, then press a key. Esc clears it.");
+  if (hov && !capturing && hoverDelay()) tooltip("Click, then press a key or a side button of the mouse. Esc clears it.");
   if (!capturing) return;
   if (client().keySeq.load() != g_captureSeq) {
     int k = client().lastKey.load();

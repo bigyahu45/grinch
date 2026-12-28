@@ -14,7 +14,7 @@ namespace grinch {
 struct MacroStep {
   enum Kind : int { Press, Hold, Release, Wait, KindCount };
   int kind = Press;
-  int key = 0;     // GLFW code, or keys::K_MOUSE_LEFT / RIGHT / MIDDLE
+  int key = 0;     // GLFW code, or a mouse button (keys::K_MOUSE_*)
   int wait = 500;  // ms, Wait only
   int delayMin = -1, delayMax = -1; // ms after this step; -1: as the macro says
   bool ownDelay() const { return delayMin >= 0 && delayMax >= delayMin; }

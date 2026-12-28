@@ -6,10 +6,11 @@
 namespace grinch::keys {
 
 // GLFW 3.x subset (do not renumber -- Minecraft's KeyMapping tables use these too).
-// Mouse buttons occupy the otherwise-unused 8..10 range so behaviors can hold
+// Mouse buttons occupy the otherwise-unused 8..15 range (GLFW button + 8) so behaviors can hold
 // the use/attack KeyMappings through the same setKey() path.
 enum : int {
   K_MOUSE_LEFT = 8, K_MOUSE_RIGHT = 9, K_MOUSE_MIDDLE = 10,
+  K_MOUSE_4 = 11, K_MOUSE_5, K_MOUSE_6, K_MOUSE_7, K_MOUSE_8, // the side buttons: tracked and bound like keys
   K_SPACE = 32, K_APOSTROPHE = 39, K_COMMA = 44, K_MINUS = 45, K_PERIOD = 46, K_SLASH = 47,
   K_0 = 48, K_1, K_2, K_3, K_4, K_5, K_6, K_7, K_8, K_9,
   K_SEMICOLON = 59, K_EQUAL = 61,
@@ -29,12 +30,15 @@ enum : int {
   K_MENU = 348
 };
 
+inline bool isMouse(int key) { return key >= K_MOUSE_LEFT && key <= K_MOUSE_8; }
+
 // Human name for display in the menu ("R-Shift", "F3", "G", "Left click"...).
 inline std::string name(int glfwKey) {
   if (!glfwKey) return "None";
   if (glfwKey >= K_A && glfwKey <= K_Z) return std::string(1, (char)glfwKey);
   if (glfwKey >= K_0 && glfwKey <= K_9) return std::string(1, (char)glfwKey);
   if (glfwKey >= K_F1 && glfwKey <= K_F12) return "F" + std::to_string(glfwKey - K_F1 + 1);
+  if (glfwKey >= K_MOUSE_4 && glfwKey <= K_MOUSE_8) return "Mouse " + std::to_string(glfwKey - K_MOUSE_LEFT + 1);
   switch (glfwKey) {
     case K_MOUSE_LEFT: return "Left click"; case K_MOUSE_RIGHT: return "Right click"; case K_MOUSE_MIDDLE: return "Middle click";
     case K_SPACE: return "Space"; case K_ENTER: return "Enter"; case K_KP_ENTER: return "Num-Enter";
