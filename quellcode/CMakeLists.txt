@@ -10,7 +10,7 @@ if(CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_TRY_COMPILE_CONFIGURATION)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
 endif()
 project(GRINCH LANGUAGES C CXX)
-set(GRINCH_VERSION "0.31")
+set(GRINCH_VERSION "0.32")
 
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   message(FATAL_ERROR "This Grinch port targets Linux x86_64 (Omarchy / Arch Linux).")
@@ -92,6 +92,9 @@ if (BUILD_TESTING)
   add_executable(grinch_manifest_tests tests/manifest_tests.cpp)
   target_include_directories(grinch_manifest_tests PRIVATE ${CMAKE_SOURCE_DIR})
   add_test(NAME exe_manifest COMMAND grinch_manifest_tests)
+  add_executable(grinch_inject_linux_tests tests/inject_linux_tests.cpp)
+  target_include_directories(grinch_inject_linux_tests PRIVATE ${CMAKE_SOURCE_DIR})
+  add_test(NAME inject_linux COMMAND grinch_inject_linux_tests)
   add_executable(grinch_macro_tests tests/macro_tests.cpp)
   target_link_libraries(grinch_macro_tests PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,grinch_core>" ${CMAKE_DL_LIBS})
   add_test(NAME macros COMMAND grinch_macro_tests)
@@ -169,6 +172,17 @@ if (BUILD_TESTING)
   add_dependencies(grinch_activity_tests grinch_activity_observer_fixture)
   add_test(NAME activity_observer_jni COMMAND "${ACTIVITY_JAVA_RUNNER}" -Xcheck:jni
     -cp "${ACTIVITY_TEST_CLASSES}:${ACTIVITY_CLASSES}" ActivityObserverTest "$<TARGET_FILE:grinch_activity_observer_fixture>")
+endif()
+
+# ---------------------------------------------------------------- grinch-inject-linux
+# Loads Grinch into an already-running Minecraft over HotSpot's attach interface (Unix socket + SIGQUIT).
+# Pure POSIX, no JNI and no imgui; the newest mod JAR is fetched at runtime with curl.
+add_executable(grinch_inject_linux linux/inject_linux.cpp)
+target_include_directories(grinch_inject_linux PRIVATE ${CMAKE_SOURCE_DIR})
+target_compile_definitions(grinch_inject_linux PRIVATE GRINCH_VERSION="${GRINCH_VERSION}")
+set_target_properties(grinch_inject_linux PROPERTIES OUTPUT_NAME "grinch-inject-linux")
+if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  add_custom_command(TARGET grinch_inject_linux POST_BUILD COMMAND "${CMAKE_STRIP}" "$<TARGET_FILE:grinch_inject_linux>")
 endif()
 
 if (GRINCH_BUILD_FABRIC)

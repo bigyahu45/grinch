@@ -7,15 +7,16 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.31-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.31-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.32-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.32-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
-- `injectebles/` – die EXE für Windows
-  - `Grinch.exe` – lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
+- `injectebles/` – Grinch in ein laufendes Minecraft laden
+  - `Grinch.exe` – Windows: lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
+  - `grinch-inject-linux` – Linux: dasselbe ohne Wine, über die Attach-Schnittstelle von Java
 
-**Neueste Version: 0.31**
+**Neueste Version: 0.32**
 
-Diagnose: Die Mod schreibt `[Grinch 0.31] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.32] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -150,6 +151,10 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 - Licht von Lava zählt nicht mehr als „Unnatural light“, egal ob sie auftaucht, fließt oder verschwindet.
 - Lampen direkt neben Lava, zum Beispiel Laternen oder Fackeln, werden weiter gemeldet.
 
+0.32: Grinch lässt sich jetzt auch unter Linux in ein laufendes Minecraft laden.
+- Neuer `grinch-inject-linux` in `injectebles/`: über die Attach-Schnittstelle von Java (Unix-Socket und Signal, wie `jcmd`), ohne Wine. Holt die neueste Mod selbst und prüft SHA-256.
+- Die Windows-Datei heißt weiter `Grinch.exe`.
+
 ![Finder](bilder/finder.png)
 
 ## Grinch.exe
@@ -163,6 +168,15 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 Wer lieber die Mod nimmt, drückt „Neueste Mod-Datei (.jar) herunterladen“ und legt die Datei aus den Downloads in den Ordner `mods`. Dafür muss kein Minecraft laufen. Nur einen der beiden Wege benutzen.
 
 Die EXE aktualisiert sich selbst, beim Start und vor jedem Laden. In einem Minecraft, in dem Grinch schon läuft, gilt die neue Version erst nach dessen Neustart. Die EXEs bis 0.22 können das noch nicht: `Grinch.exe` einmal neu herunterladen.
+
+## grinch-inject-linux
+Für Linux, wenn du in ein schon laufendes Minecraft laden willst, ohne die Mod in `mods` zu legen.
+
+1. Minecraft 1.21.11 mit Fabric starten (ohne Grinch im Ordner `mods`).
+2. Im Terminal `./grinch-inject-linux` starten. Es findet das Spiel selbst (mehrere: `--pid <N>`, Liste mit `--list`).
+3. In einer Welt Rechte Shift drücken.
+
+Es lädt die neueste Mod von GitHub, prüft SHA-256 und legt sie unter `~/.cache/grinch` ab; ohne Internet nimmt es die zuletzt geladene. Mit `--jar <datei>` nimmt es eine bestimmte JAR. Gleiche Attach-Schnittstelle wie `jcmd`; ein Minecraft mit `-XX:+DisableAttachMechanism` lehnt ab. Normalerweise reicht unter Linux die Mod in `mods` — dann brauchst du das nicht.
 
 ## Auto-Update
 - Grinch prüft bei jedem Spielstart `jars/latest.properties` in diesem Repo, lädt eine neuere JAR, prüft SHA-256, Version und Minecraft-Version und ersetzt sich im Mods-Ordner. Aktiv wird sie nach einem Neustart.

@@ -46,7 +46,11 @@ done
 mkdir -p "$inject"
 cp "$work/exe/Grinch.exe" "$inject/Grinch.exe" # always this one name: it updates itself from here
 manifest+="exe.sha256=$(sha256sum "$inject/Grinch.exe" | cut -d' ' -f1)"$'\n'
+# the Linux injector (built in the release tree): loads Grinch into a running Minecraft without Wine
+cp "$work/release/grinch-inject-linux" "$inject/grinch-inject-linux"
+chmod +x "$inject/grinch-inject-linux"
+manifest+="inject.linux.file=grinch-inject-linux"$'\n'"inject.linux.sha256=$(sha256sum "$inject/grinch-inject-linux" | cut -d' ' -f1)"$'\n'
 printf '%s' "$manifest" > "$jars/latest.properties"
 (cd "$jars" && sha256sum grinch-*.jar > SHA256SUMS.txt)
-(cd "$inject" && sha256sum Grinch.exe > SHA256SUMS.txt)
+(cd "$inject" && sha256sum Grinch.exe grinch-inject-linux > SHA256SUMS.txt)
 echo "Fertig. Zum Veroeffentlichen: git add -A && git commit -m \"$version\" && git push"
