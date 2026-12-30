@@ -7,16 +7,16 @@ a minecraft client
 
 - `quellcode/` – kompletter Quellcode (Linux und Windows, Fabric 1.21.11), Bauanleitung in `quellcode/README-LINUX.md`
 - `jars/` – fertige JARs, Name = `grinch-<version>-<typ>.jar`
-  - `grinch-0.32-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
-  - `grinch-0.32-debug.jar` – mit Debug-Symbolen
+  - `grinch-0.33-release.jar` – die Mod für Linux und Windows, kommt in den Ordner `mods`
+  - `grinch-0.33-debug.jar` – mit Debug-Symbolen
   - alle anderen – ältere Versionen
 - `injectebles/` – Grinch in ein laufendes Minecraft laden
   - `Grinch.exe` – Windows: lädt die neueste Version in ein laufendes Minecraft und hält sich selbst aktuell
   - `grinch-inject-linux` – Linux: dasselbe ohne Wine, über die Attach-Schnittstelle von Java
 
-**Neueste Version: 0.32**
+**Neueste Version: 0.33**
 
-Diagnose: Die Mod schreibt `[Grinch 0.32] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
+Diagnose: Die Mod schreibt `[Grinch 0.33] ...` in die `latest.log` und die Datei `~/.local/share/Grinch/debug.log` (Windows: `%LOCALAPPDATA%\Grinch\debug.log`). Beides bei Problemen mitschicken.
 
 0.2: OpenGL-Start über das GLFW des Spiels (statt libGL/GLX), Init-Timeout 180 s statt 15 s, Diagnose-Log immer aktiv.
 
@@ -154,6 +154,12 @@ Status: bis 0.13 nur per Unit-/Fake-GLFW-/JVM-Ladetest geprüft. Ab 0.14 zusätz
 0.32: Grinch lässt sich jetzt auch unter Linux in ein laufendes Minecraft laden.
 - Neuer `grinch-inject-linux` in `injectebles/`: über die Attach-Schnittstelle von Java (Unix-Socket und Signal, wie `jcmd`), ohne Wine. Holt die neueste Mod selbst und prüft SHA-256.
 - Die Windows-Datei heißt weiter `Grinch.exe`.
+
+0.33: Auto Mace trifft zuverlässig.
+- Neu „Aim Help“ (ab Werk an): dreht die Kamera für den Schlag zum Gegner. Vorher passierte ohne „Silent Aim“ gar nichts, wenn das Fadenkreuz nicht genau auf dem Gegner war.
+- Bei schnellen Stürzen prüft Auto Mace jedes Bild, ob der Gegner getroffen werden kann, nicht nur 20-mal pro Sekunde.
+- „Trigger“ heißt jetzt „Auto Hit“. Ist es aus, musst du selbst schlagen. Grinch sagt das beim Einschalten.
+- „Stun Slam“ auf „Hold Key“ ohne belegte Taste läuft jetzt immer statt nie.
 
 ![Finder](bilder/finder.png)
 

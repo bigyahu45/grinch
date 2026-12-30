@@ -115,8 +115,38 @@ struct AutoMaceB : Behavior {
   float lastFall_ = 0.f;   // how deep the last hit fell, 0 = no smash
   float top_ = 0.f;        // highest point since the ground or the last hit
 
-  void onEnable(Module&) override { reset(); chain_ = backAt_ = 0; }
+  uint64_t aimAt_ = 0;     // Aim Help: the camera turns to this one ...
+  uint64_t aimUntil_ = 0;  // ... renewed every tick
+  uint64_t readyAt_ = 0, readyUntil_ = 0; // mace in hand, only the crosshair is missing
+  float readyFall_ = 0.f;
+
+  void onEnable(Module& m) override {
+    reset(); chain_ = backAt_ = aimAt_ = readyAt_ = 0;
+    if (client().inGame() && !m.bval("auto-mace-trigger"))
+      client().notify("Auto Mace only takes the mace out: Auto Hit is off, so you have to hit yourself", theme::ORANGE);
+  }
+  // Every frame, so that the turn is smooth. Follows where the target is now.
+  void frame(Module& m, Game& g, const GameSnapshot& s) override {
+    if (readyAt_ && (nowMs() > readyUntil_ || !m.enabled.load() || !s.inGame || s.onScreen || s.self.onGround || client().gameplayPaused())) readyAt_ = 0;
+    if (readyAt_ && g.crosshairEntity() == readyAt_ && atk::mayAttack(50) && isId(s.self.hotbar[std::clamp(s.self.hotbarIndex, 0, 8)].itemName, "mace")) {
+      const uint64_t to = readyAt_;
+      g.attack(to);
+      registerAttack(to);
+      landed(m, g, s.self, to, readyFall_);
+    }
+    if (!aimAt_ || nowMs() > aimUntil_ || !m.enabled.load() || !s.inGame || client().gameplayPaused()) { aimAt_ = 0; return; }
+    const EntityInfo* t = byHandle(s, aimAt_);
+    if (!t) return;
+    float yaw = 0, pitch = 0;
+    const Vec3 at = aimPoint(s, *t, true);
+    anglesTo(s.self.eye, at, yaw, pitch);
+    // the faster the fall, the faster the target sweeps through the view just before the hit
+    const float drop = std::max(0.f, -s.self.velocity.y - 0.6f);
+    rot::look(yaw, pitch, rot::Prio::Combat, std::min(50.f, 12.f + 28.f * drop));
+    rot::anchor(t->handle, Vec3(at.x - t->pos.x, at.y - t->pos.y, at.z - t->pos.z));
+  }
   void onDisable(Module&) override {
+    aimAt_ = readyAt_ = 0;
     if (Game* g = client().game()) {
       normalReach(*g);
       swap_.back(*g, client().snap().self);
@@ -225,6 +255,12 @@ struct AutoMaceB : Behavior {
     const bool canHit = smash || (low && m.bval("auto-mace-ground-hits") && gap <= 0.f);
     const bool stun = canHit && (stage_ == 1 || wantsStun(m, s, *t, fall));
     const float axeTicks = stun ? m.fval("auto-mace-axe-hold-delay") : 0.f;
+    // Without Silent Aim a hit needs the target under the crosshair: turn there for the hit, not longer.
+    if (trigger && m.bval("auto-mace-aim-help") && !m.bval("auto-mace-silent-aim") && viewAngle(s, *t) <= 100.f &&
+        ((smash && ticks <= 7.f + axeTicks) || (low && canHit && me.attackStrength > 0.7f))) {
+      aimAt_ = t->handle;
+      aimUntil_ = nowMs() + 100;
+    }
     if (!again && ticks > (trigger ? 3.f : 8.f) + axeTicks) return;
 
     if (stun) {
@@ -254,21 +290,28 @@ struct AutoMaceB : Behavior {
       if (!smash && (!inHand || stun || atk::shieldUp(*t) || me.usingItem || me.attackStrength < 0.95f || t->hurtTime > 0)) return;
       // Right after a hit the game only counts damage above the last one: a shorter fall would be wasted.
       if (smash && again && t->hurtTime > 0 && fall <= lastFall_) return;
-      if (!strike(m, g, s, *t)) return;
+      if (!strike(m, g, s, *t)) {
+        // A long fall passes the target within a tick or two: frame() looks again until the next one.
+        if (smash && !m.bval("auto-mace-silent-aim") && !atk::shieldUp(*t)) { readyAt_ = t->handle; readyUntil_ = nowMs() + 55; readyFall_ = fall; }
+        return;
+      }
     } else if (combat().attackAtMs == seenAttack_) {
       return;
     }
+    landed(m, g, me, t->handle, smash ? fall : 0.f);
+  }
+  // Our hit went out.
+  void landed(Module& m, Game& g, const PlayerInfo& me, uint64_t handle, float fall) {
+    readyAt_ = 0;
     seenAttack_ = combat().attackAtMs;
     hitThisFall_ = true;
     top_ = me.pos.y;
-    lastFall_ = smash ? fall : 0.f;
+    lastFall_ = fall;
     stage_ = 0;
     roll_ = -1.f;
-    chain_ = t->handle;
+    chain_ = handle;
     nearAt_ = nowMs();
-    if (!m.bval("auto-mace-keep-macing")) {
-      finish(m, g, me);
-    }
+    if (!m.bval("auto-mace-keep-macing")) finish(m, g, me);
   }
 
   float reach(Module& m) const {
@@ -312,7 +355,7 @@ struct AutoMaceB : Behavior {
     if (!atk::shieldUp(t) || atk::shieldClaimed(t.handle) || hotbarFind(s.self, "_axe") < 0) return false;
     if (m.enumVal("auto-mace-stun-slam-mode") == "Hold Key") {
       const int key = m.kval("auto-mace-stun-slam-bind");
-      return key && client().keyDown(key);
+      if (key) return client().keyDown(key); // no key set: always, not never
     }
     if (roll_ < 0.f) roll_ = rng().next01() * 100.f;
     float chance = m.fval("auto-mace-chance");
